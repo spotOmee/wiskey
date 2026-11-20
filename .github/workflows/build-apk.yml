@@ -98,21 +98,21 @@ jobs:
 
               if [ "$FILE_SIZE" -le "$MAX_BYTES" ]; then
                 curl -s -F chat_id="$TELEGRAM_CHAT_ID" \
-                  -F document=@"$APK_FILE" \
-                  -F caption="APK Build Complete: $REPO_NAME ($FILE_NAME - ${SIZE_MB} MB)" \
-                  "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument"
+                     -F document=@"$APK_FILE" \
+                     -F caption="APK Build Complete: $REPO_NAME ($FILE_NAME - ${SIZE_MB} MB)" \
+                     "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument"
               else
                 curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-                  -d chat_id="$TELEGRAM_CHAT_ID" \
-                  -d text="Large APK Built ($FILE_NAME - ${SIZE_MB} MB). Direct Download: $RELEASE_URL (Sending 45 MB split parts below...)"
+                     -d chat_id="$TELEGRAM_CHAT_ID" \
+                     -d text="Large APK Built ($FILE_NAME - ${SIZE_MB} MB). Direct Download: $RELEASE_URL (Sending 45 MB split parts below...)"
 
                 mkdir -p split-parts
                 zip -s 45m "split-parts/${FILE_NAME}.zip" "$APK_FILE"
                 for PART in split-parts/*; do
                   curl -s -F chat_id="$TELEGRAM_CHAT_ID" \
-                    -F document=@"$PART" \
-                    -F caption="Part: $(basename "$PART")" \
-                    "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument"
+                       -F document=@"$PART" \
+                       -F caption="Part: $(basename "$PART")" \
+                       "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument"
                 done
                 rm -rf split-parts
               fi
@@ -126,5 +126,5 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-            -d chat_id="$TELEGRAM_CHAT_ID" \
-            -d text="APK Build Failed for ${{ github.repository }}. Check Actions logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+               -d chat_id="$TELEGRAM_CHAT_ID" \
+               -d text="APK Build Failed for ${{ github.repository }}. Check Actions logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"

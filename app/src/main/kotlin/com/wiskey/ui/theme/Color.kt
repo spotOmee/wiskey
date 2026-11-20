@@ -2,10 +2,15 @@ package com.wiskey.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
-
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+// Wiskey Achromatic OLED Tokens
+val WiskeyBlack = Color(0xFF000000)
+val WiskeySurface1 = Color(0xFF080808)
+val WiskeySurface2 = Color(0xFF111111)
+val WiskeySurface3 = Color(0xFF1B1B1B)
+val WiskeyBorderSubtle = Color(0xFF292929)
+val WiskeyBorderStrong = Color(0xFF454545)
+val WiskeyTextPrimary = Color(0xFFFFFFFF)
+val WiskeyTextSecondary = Color(0xFFA6A6A6)
+val WiskeyTextTertiary = Color(0xFF707070)
+val WiskeyTextDisabled = Color(0xFF505050)
+val WiskeyWhite = Color(0xFFFFFFFF)
