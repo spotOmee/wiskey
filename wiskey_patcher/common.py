@@ -7,6 +7,7 @@ License: GNU General Public License v3.0 (GPL-3.0)
 import os
 import sys
 import shutil
+import zipfile
 import hashlib
 import subprocess
 from typing import Dict, List, Optional, Tuple, Any
@@ -96,6 +97,59 @@ def sha1_file(filepath: str) -> str:
             h.update(chunk)
     return h.hexdigest()
 
+class SecurityError(Exception):
+    """Raised when a security boundary violation, Zip Slip, or path traversal is detected."""
+    pass
+
+DEFAULT_SUBPROCESS_TIMEOUT = 120  # 2 minutes default timeout per tool command
+MAX_ZIP_EXTRACT_SIZE = 1024 * 1024 * 1024  # 1 GB max uncompressed limit
+MAX_ZIP_EXTRACT_FILES = 30000  # Max 30k files to prevent zip bombs
+
+def safe_extract_zip(zip_file: zipfile.ZipFile, target_dir: str, max_size: int = MAX_ZIP_EXTRACT_SIZE, max_files: int = MAX_ZIP_EXTRACT_FILES):
+    """
+    Safely extracts all files from a ZIP archive enforcing:
+    1. Zip Slip / directory traversal prevention.
+    2. Symbolic link rejection (links pointing outside boundary).
+    3. Zip bomb / archive size exhaustion protection.
+    4. Permission restriction on created workspace (0700).
+    """
+    target_dir = os.path.abspath(target_dir)
+    os.makedirs(target_dir, mode=0o700, exist_ok=True)
+    os.chmod(target_dir, 0o700)
+
+    total_uncompressed = 0
+    file_count = 0
+
+    for info in zip_file.infolist():
+        file_count += 1
+        if file_count > max_files:
+            raise SecurityError(f"Archive rejected: file count exceeds safety limit ({max_files} files)")
+
+        total_uncompressed += info.file_size
+        if total_uncompressed > max_size:
+            raise SecurityError(f"Archive rejected: uncompressed size exceeds safety limit ({max_size / (1024*1024):.0f} MB)")
+
+        # Validate canonical path
+        dest_path = os.path.abspath(os.path.join(target_dir, info.filename))
+        if not dest_path.startswith(target_dir + os.sep) and dest_path != target_dir:
+            raise SecurityError(f"Zip Slip / Path traversal attack detected in entry: '{info.filename}'")
+
+        # Reject symbolic links
+        # UNIX file mode in upper 16 bits of external_attr
+        unix_mode = info.external_attr >> 16
+        if unix_mode and (unix_mode & 0o170000) == 0o120000:
+            raise SecurityError(f"Symbolic link entry rejected inside APK archive: '{info.filename}'")
+
+        # Extract safely
+        if info.filename.endswith("/"):
+            os.makedirs(dest_path, mode=0o700, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(dest_path), mode=0o700, exist_ok=True)
+            with zip_file.open(info) as src, open(dest_path, "wb") as dst:
+                while chunk := src.read(65536):
+                    dst.write(chunk)
+            os.chmod(dest_path, 0o600)
+
 def which(cmd: str) -> Optional[str]:
     """Finds binary path in PATH or common Android/PRoot locations."""
     path = shutil.which(cmd)
@@ -112,13 +166,25 @@ def which(cmd: str) -> Optional[str]:
             return loc
     return None
 
-def run_command(cmd: List[str], desc: str = "", capture: bool = True) -> subprocess.CompletedProcess:
-    """Executes a command securely without shell=True to avoid injection."""
+def run_command(
+    cmd: List[str],
+    desc: str = "",
+    capture: bool = True,
+    timeout: int = DEFAULT_SUBPROCESS_TIMEOUT,
+) -> subprocess.CompletedProcess:
+    """Executes a command securely without shell=True to avoid injection, with timeout enforcement."""
     try:
-        res = subprocess.run(cmd, capture_output=capture, text=True, check=False)
-        if res.returncode != 0 and capture:
-            pass # caller handles result
+        res = subprocess.run(
+            cmd,
+            capture_output=capture,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
         return res
+    except subprocess.TimeoutExpired as e:
+        print_error(f"Command timed out after {timeout}s: {' '.join(cmd)}")
+        raise RuntimeError(f"Command timed out after {timeout} seconds: {cmd[0]}") from e
     except FileNotFoundError as e:
         print_error(f"Required tool not found for command: {' '.join(cmd)}")
         raise e

@@ -43,25 +43,37 @@ class Signer:
 
     def align(self, input_apk: str, output_aligned_apk: str) -> str:
         """
-        Runs zipalign with 4-byte page alignment (-p 4) for optimal memory mapping.
+        Runs zipalign with 16 KiB page alignment (-P 16 -f -v 4) when supported by build-tools,
+        falling back to standard 4 KiB page alignment (-f -p 4) on older toolchains.
         """
-        print_step(5, "Page Alignment (zipalign -p 4)")
+        from .alignment_auditor import AlignmentAuditor
+        auditor = AlignmentAuditor()
+        supports_p16 = auditor.check_zipalign_supports_p16()
+
         os.makedirs(os.path.dirname(os.path.abspath(output_aligned_apk)), exist_ok=True)
 
-        print_info(f"Aligning APK to 4-byte page boundaries: {os.path.basename(input_apk)}...")
-        cmd = [self.zipalign_bin, "-f", "-p", "4", input_apk, output_aligned_apk]
+        if supports_p16:
+            print_step(5, "Page Alignment (zipalign -P 16 -f -v 4: 16 KiB Alignment)")
+            print_info(f"Aligning APK to 16 KiB native library page boundaries: {os.path.basename(input_apk)}...")
+            cmd = [self.zipalign_bin, "-P", "16", "-f", "-v", "4", input_apk, output_aligned_apk]
+            cmd_verify = [self.zipalign_bin, "-c", "-P", "16", "-v", "4", output_aligned_apk]
+        else:
+            print_step(5, "Page Alignment (zipalign -f -p 4: 4 KiB Page Alignment)")
+            print_info(f"Aligning APK with standard 4-byte/4 KiB page boundaries: {os.path.basename(input_apk)}...")
+            print_warning("Local build-tools lacks '-P 16' flag; standard 4 KiB alignment applied.")
+            cmd = [self.zipalign_bin, "-f", "-p", "4", input_apk, output_aligned_apk]
+            cmd_verify = [self.zipalign_bin, "-c", "-v", "4", output_aligned_apk]
+
         res = run_command(cmd)
         if res.returncode != 0:
             raise RuntimeError(f"zipalign failed: {res.stderr}")
 
-        # Verify alignment
-        cmd_verify = [self.zipalign_bin, "-c", "-v", "4", output_aligned_apk]
         res_v = run_command(cmd_verify)
         if res_v.returncode != 0:
             raise RuntimeError(f"zipalign verification failed: {res_v.stderr}")
 
         aligned_size = os.path.getsize(output_aligned_apk)
-        print_success(f"Page alignment verified (4-byte aligned, {aligned_size:,} bytes)")
+        print_success(f"Page alignment verified ({'16 KiB' if supports_p16 else '4 KiB'}, {aligned_size:,} bytes)")
         return output_aligned_apk
 
     def ensure_keystore(

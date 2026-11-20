@@ -5,6 +5,7 @@ License: GNU General Public License v3.0 (GPL-3.0)
 """
 
 import os
+import re
 import sys
 import shutil
 import zipfile
@@ -64,10 +65,17 @@ class Builder:
         with open(manifest_xml_path, "r", encoding="utf-8") as f:
             manifest_content = f.read()
 
-        # 2. Apply Wiskey branding
+        # 2. Apply Wiskey branding & Universal APK conversion
         manifest_content = manifest_content.replace('android:label="PixelBoard"', 'android:label="Wiskey"')
         manifest_content = manifest_content.replace('android:label="PixelBoard Settings"', 'android:label="Wiskey Settings"')
         manifest_content = manifest_content.replace('android:label="PixelBoard Spell Checker"', 'android:label="Wiskey Spell Checker"')
+
+        # Clean split APK requirements so the output functions as a universal standalone APK
+        manifest_content = manifest_content.replace('android:isSplitRequired="true"', 'android:isSplitRequired="false"')
+        manifest_content = manifest_content.replace('android:isolatedSplits="true"', 'android:isolatedSplits="false"')
+        manifest_content = re.sub(r'\s*split="[^"]*"', '', manifest_content)
+        manifest_content = re.sub(r'\s*android:requiredSplitTypes="[^"]*"', '', manifest_content)
+        manifest_content = re.sub(r'\s*android:splitTypes="[^"]*"', '', manifest_content)
 
         # 3. Inject Permissions
         perms_to_add = []

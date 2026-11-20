@@ -19,6 +19,8 @@ from .common import (
     print_error,
     print_info,
     sha256_file,
+    safe_extract_zip,
+    SecurityError,
     Colors,
 )
 
@@ -167,7 +169,12 @@ class SourceValidator:
 
     @classmethod
     def _handle_split_directory(cls, dir_path: str, work_dir: Optional[str] = None) -> SourcePackage:
-        apk_files = [os.path.join(dir_path, f) for f in os.listdir(dir_path) if f.endswith(".apk")]
+        apk_files = []
+        for root, _, files in os.walk(dir_path):
+            for f in files:
+                if f.endswith(".apk"):
+                    apk_files.append(os.path.join(root, f))
+
         if not apk_files:
             return SourcePackage(
                 input_path=dir_path,
@@ -212,7 +219,7 @@ class SourceValidator:
         extract_dir = tempfile.mkdtemp(prefix="wiskey_apks_extract_")
         try:
             with zipfile.ZipFile(archive_path, "r") as z:
-                z.extractall(extract_dir)
+                safe_extract_zip(z, extract_dir)
             pkg = cls._handle_split_directory(extract_dir, work_dir)
             pkg.input_path = archive_path
             pkg.source_type = "apk_set_archive"
@@ -257,6 +264,7 @@ class SourceValidator:
 
         # Merge splits into consolidated working APK in safe temp directory
         target_work_dir = work_dir or tempfile.mkdtemp(prefix="wiskey_consolidated_")
+        os.makedirs(target_work_dir, exist_ok=True)
         consolidated_apk = os.path.join(target_work_dir, "consolidated_base.apk")
 
         try:

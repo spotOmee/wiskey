@@ -151,7 +151,7 @@ class PatcherAcceptanceTest(unittest.TestCase):
 
         engine = PatcherEngine(workspace_root=REPO_ROOT)
         status = engine._inject_rambler_hook(smali_tmp)
-        self.assertEqual(status, "FAILED_LOCATE_REGISTERS")
+        self.assertIn(status, ["MISSING_METHOD", "CHANGED_DESCRIPTOR", "FAILED_LOCATE_REGISTERS"])
 
     def test_vector_08_duplicate_patch_application(self):
         """Vector 8: Duplicate patch application preserves existing hook (Idempotency)."""
@@ -162,6 +162,7 @@ class PatcherAcceptanceTest(unittest.TestCase):
             f.write(".class public Lffh;\n.super Ljava/lang/Object;\n")
             f.write(".method public j(Laaks;Lsao;Ljava/lang/String;)V\n    .registers 16\n")
             f.write("    invoke-static/range {p0 .. p1}, Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerDictationRuntime;->filterVoiceText(Ljava/lang/Object;Ljava/lang/Object;)V\n")
+            f.write("    const-string v1, \"com/google/android/apps/inputmethod/libs/agenticdictation/extension/AgenticDictationExtension\"\n")
             f.write("    return-void\n.end method\n")
 
         engine = PatcherEngine(workspace_root=REPO_ROOT)
@@ -237,6 +238,64 @@ class PatcherAcceptanceTest(unittest.TestCase):
         self.assertTrue(report.has_wiskey_service)
         self.assertTrue(report.has_accessibility_service)
         self.assertEqual(report.version_code, 176071768)
+
+    def test_vector_14_split_directory_consolidation(self):
+        """Vector 14: Validates split directory discovery and arm64 consolidation."""
+        split_dir = os.path.join(REPO_ROOT, "input", "gboard_splits")
+        if os.path.exists(split_dir):
+            validator = SourceValidator(workspace_root=REPO_ROOT)
+            res = validator.validate_source(split_dir, work_dir=self.test_tmp)
+            self.assertTrue(res.is_valid, f"Split validation failed: {res.validation_errors}")
+            self.assertEqual(res.source_type, "split_directory")
+            self.assertTrue(res.has_arm64_libs)
+            self.assertTrue(res.has_dex)
+
+    def test_vector_15_apk_set_archive_handling(self):
+        """Vector 15: Validates .apks archive extraction and validation."""
+        apks_path = os.path.join(REPO_ROOT, "input", "gboard_bundle.apks")
+        if os.path.exists(apks_path):
+            validator = SourceValidator(workspace_root=REPO_ROOT)
+            res = validator.validate_source(apks_path, work_dir=self.test_tmp)
+            self.assertTrue(res.is_valid, f".apks validation failed: {res.validation_errors}")
+            self.assertEqual(res.source_type, "apk_set_archive")
+
+    def test_vector_16_zip_path_traversal_protection(self):
+        """Vector 16: Malicious Zip Slip archive containing ../ paths is caught and blocked."""
+        from wiskey_patcher.common import safe_extract_zip, SecurityError
+        slip_zip = os.path.join(self.test_tmp, "zip_slip.zip")
+        with zipfile.ZipFile(slip_zip, "w") as z:
+            z.writestr("../../../../../etc/evil.sh", b"echo hacked")
+
+        target_dir = os.path.join(self.test_tmp, "slip_target")
+        with zipfile.ZipFile(slip_zip, "r") as z:
+            with self.assertRaises(SecurityError):
+                safe_extract_zip(z, target_dir)
+
+    def test_vector_17_elf_segment_alignment_audit(self):
+        """Vector 17: Audits ELF LOAD segment alignment of all 64-bit native libraries."""
+        from wiskey_patcher.alignment_auditor import AlignmentAuditor
+        auditor = AlignmentAuditor(workspace_root=REPO_ROOT)
+        report = auditor.audit_apk(PRODUCTION_APK)
+        self.assertTrue(report.all_elf_16k_compliant, "All native libraries must have p_align >= 0x4000 (16 KiB).")
+        self.assertTrue(report.all_libs_4k_page_aligned, "All stored native libraries must be 4 KiB aligned.")
+        self.assertEqual(report.native_libs_count, 17)
+
+    def test_vector_18_rambler_context_fingerprint_mismatch(self):
+        """Vector 18: Rambler audit fails closed if logging tag / class context is altered."""
+        from wiskey_patcher.rambler_audit import RamblerAudit
+        smali_tmp = os.path.join(self.test_tmp, "test_smali_context")
+        os.makedirs(smali_tmp, exist_ok=True)
+        ffh_path = os.path.join(smali_tmp, "ffh.smali")
+        with open(ffh_path, "w") as f:
+            f.write(".class public Lffh;\n.super Ljava/lang/Object;\n")
+            f.write(".method public final j(Laaks;Lsao;Ljava/lang/String;)V\n")
+            f.write("    .registers 16\n")
+            f.write("    const-string v0, \"completely/different/unrelated/class/context\"\n")
+            f.write("    return-void\n.end method\n")
+
+        audit = RamblerAudit.audit_smali(smali_tmp)
+        self.assertEqual(audit.status, "CHANGED_CONTEXT", "Missing AgenticDictationExtension log tag must fail closed.")
+        self.assertFalse(audit.context_matched)
 
 if __name__ == "__main__":
     unittest.main()

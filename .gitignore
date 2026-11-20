@@ -10,9 +10,9 @@
 .cxx/
 .acside/
 *.apk
+*.apks
 output/
-__pycache__/
-
+input/
 __pycache__/
 *.pyc
 

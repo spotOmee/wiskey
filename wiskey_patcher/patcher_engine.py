@@ -156,6 +156,8 @@ class PatcherEngine:
 
         # 6. Verify and Inject Gemini Rambler Voice Hook in Lffh;->j()
         hook_status = self._inject_rambler_hook(smali_base_dir)
+        if hook_status not in ("PRESERVED", "INJECTED"):
+            raise RuntimeError(f"Rambler hook verification failed closed with status: {hook_status}")
 
         # 7. Assemble merged classes.dex via smali
         print_info("Assembling merged classes.dex via smali...")
@@ -177,62 +179,10 @@ class PatcherEngine:
 
     def _inject_rambler_hook(self, smali_dir: str) -> str:
         """
-        Locates Lffh;->j() (Gboard 18.6.3 Rambler dictation entrypoint) and injects:
+        Validates Lffh;->j(Laaks;Lsao;Ljava/lang/String;)V and injects:
         invoke-static/range {p0 .. p1}, Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerDictationRuntime;->filterVoiceText(Ljava/lang/Object;Ljava/lang/Object;)V
+        Fails closed on any signature, context, or register discrepancy.
         """
-        hook_call = "invoke-static/range {p0 .. p1}, Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerDictationRuntime;->filterVoiceText(Ljava/lang/Object;Ljava/lang/Object;)V"
-        
-        # Look for ffh.smali
-        ffh_path = os.path.join(smali_dir, "ffh.smali")
-        if not os.path.exists(ffh_path):
-            # Try searching in subdirectories
-            for root, _, files in os.walk(smali_dir):
-                if "ffh.smali" in files:
-                    ffh_path = os.path.join(root, "ffh.smali")
-                    break
-
-        if not os.path.exists(ffh_path):
-            print_warning("Target Rambler class ffh.smali not found in smali tree.")
-            return "NOT_FOUND"
-
-        with open(ffh_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
-
-        # Check if hook already present
-        content_str = "".join(lines)
-        if "GboardRamblerDictationRuntime;->filterVoiceText" in content_str:
-            print_success("Gemini Rambler hook already present in Lffh;->j() (Preserved)")
-            return "PRESERVED"
-
-        # Search for method j(Laaks;Lsao;Ljava/lang/String;)V or j(
-        in_method = False
-        method_start_idx = -1
-        injected = False
-        new_lines: List[str] = []
-
-        for idx, line in enumerate(lines):
-            new_lines.append(line)
-            if line.strip().startswith(".method") and "j(" in line:
-                in_method = True
-                method_start_idx = idx
-                continue
-
-            if in_method and not injected:
-                # Find the .registers or .locals directive to inject right after it
-                stripped = line.strip()
-                if stripped.startswith(".registers") or stripped.startswith(".locals"):
-                    new_lines.append(f"\n    {hook_call}\n")
-                    injected = True
-                    in_method = False
-
-            if in_method and line.strip().startswith(".end method"):
-                in_method = False
-
-        if injected:
-            with open(ffh_path, "w", encoding="utf-8") as f:
-                f.writelines(new_lines)
-            print_success("Injected Gemini Rambler hook into Lffh;->j() successfully")
-            return "INJECTED"
-        else:
-            print_warning("Method j() found in ffh.smali but registers header could not be located.")
-            return "FAILED_LOCATE_REGISTERS"
+        from .rambler_audit import RamblerAudit
+        audit = RamblerAudit.inject_hook_safe(smali_dir)
+        return audit.status

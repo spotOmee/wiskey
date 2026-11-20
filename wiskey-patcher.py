@@ -52,7 +52,25 @@ def cmd_source(args: argparse.Namespace) -> int:
     validator = SourceValidator(workspace_root=CLI_DIR)
     work_dir = args.work_dir or DEFAULT_WORK_DIR
     res = validator.validate_source(args.path, work_dir=work_dir)
-    return 0 if res.is_valid else 1
+    print_header("Source Validation")
+    print_info(f"Target Source:   {args.path}")
+    print_info(f"Source Type:     {res.source_type}")
+    print_info(f"Base APK:        {res.base_apk_path}")
+    print_info(f"Splits Found:    {len(res.split_paths)}")
+    for s in res.split_paths:
+        print_info(f"  • {os.path.basename(s)}")
+    print_info(f"Contains DEX:    {'YES' if res.has_dex else 'NO'}")
+    print_info(f"Contains ARM64:  {'YES' if res.has_arm64_libs else 'NO'}")
+    if res.working_monolithic_apk:
+        print_info(f"Working Base:    {res.working_monolithic_apk}")
+    if res.is_valid:
+        print_success("Source package is VALID and ready for inspection and patching.")
+        return 0
+    else:
+        print_error("Source package rejected:")
+        for err in res.validation_errors:
+            print_error(f"  • {err}")
+        return 1
 
 def cmd_inspect(args: argparse.Namespace) -> int:
     inspector = Inspector(workspace_root=CLI_DIR)
@@ -138,6 +156,13 @@ def cmd_sign(args: argparse.Namespace) -> int:
     except Exception as e:
         print_error(f"Signing failed: {e}")
         return 1
+
+def cmd_audit_align(args: argparse.Namespace) -> int:
+    from wiskey_patcher.alignment_auditor import AlignmentAuditor
+    auditor = AlignmentAuditor(workspace_root=CLI_DIR)
+    report = auditor.audit_apk(args.apk, verbose=args.verbose)
+    auditor.print_audit_report(report)
+    return 0 if (report.all_zip_4byte_aligned and report.all_libs_4k_page_aligned) else 1
 
 def cmd_verify(args: argparse.Namespace) -> int:
     verifier = Verifier(workspace_root=CLI_DIR)
@@ -300,6 +325,11 @@ def main():
     p_verify.add_argument("apk", help="Path to APK to verify")
     p_verify.add_argument("-b", "--base", help="Optional path to original base APK for hash delta comparison")
 
+    # audit-align
+    p_align = subparsers.add_parser("audit-align", help="Audit ELF LOAD-segment and ZIP page alignments")
+    p_align.add_argument("apk", help="Path to APK to audit")
+    p_align.add_argument("-v", "--verbose", action="store_true", help="Verbose details")
+
     # clean
     p_clean = subparsers.add_parser("clean", help="Remove generated temporary working files")
     p_clean.add_argument("--work-dir", help="Custom temporary working directory to clean")
@@ -327,6 +357,7 @@ def main():
         "build": cmd_build,
         "sign": cmd_sign,
         "verify": cmd_verify,
+        "audit-align": cmd_audit_align,
         "clean": cmd_clean,
         "run": cmd_run,
     }

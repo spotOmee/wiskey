@@ -47,6 +47,10 @@ class VerificationReport:
     cert_subject: str
     cert_sha256: str
     errors: List[str]
+    all_elf_16k_compliant: bool = False
+    all_libs_4k_page_aligned: bool = False
+    all_libs_16k_page_aligned: bool = False
+    alignment_verdict: str = ""
 
 class Verifier:
     """Performs strict release verification on the final patched Wiskey APK."""
@@ -95,12 +99,15 @@ class Verifier:
             elif "Signer #1 certificate SHA-256 digest:" in line_str:
                 cert_sha256 = line_str.split(":", 1)[1].strip()
 
-        # 2. zipalign verify
-        cmd_align = [self.zipalign_bin, "-c", "-v", "4", apk_path]
-        res_align = run_command(cmd_align)
-        is_4byte_aligned = res_align.returncode == 0
+        # 2. Alignment and ELF segment audit
+        from .alignment_auditor import AlignmentAuditor
+        auditor = AlignmentAuditor()
+        align_report = auditor.audit_apk(apk_path)
+        is_4byte_aligned = align_report.all_zip_4byte_aligned
         if not is_4byte_aligned:
             errors.append("APK is not 4-byte page aligned (zipalign -c -v 4 failed).")
+        if not align_report.all_libs_4k_page_aligned:
+            errors.append("One or more native libraries are not 4 KiB page aligned.")
 
         # 3. aapt dump badging
         cmd_badging = [self.aapt_bin, "dump", "badging", apk_path]
@@ -176,6 +183,10 @@ class Verifier:
             v2_signed=v2_signed,
             v3_signed=v3_signed,
             is_4byte_aligned=is_4byte_aligned,
+            all_elf_16k_compliant=align_report.all_elf_16k_compliant,
+            all_libs_4k_page_aligned=align_report.all_libs_4k_page_aligned,
+            all_libs_16k_page_aligned=align_report.all_libs_16k_page_aligned,
+            alignment_verdict=align_report.verdict,
             has_overlay_perm=has_overlay_perm,
             has_foreground_perm=has_foreground_perm,
             has_record_audio_perm=has_record_audio_perm,
@@ -207,6 +218,10 @@ class Verifier:
             cert_subject=cert_subject,
             cert_sha256=cert_sha256,
             errors=errors,
+            all_elf_16k_compliant=align_report.all_elf_16k_compliant,
+            all_libs_4k_page_aligned=align_report.all_libs_4k_page_aligned,
+            all_libs_16k_page_aligned=align_report.all_libs_16k_page_aligned,
+            alignment_verdict=align_report.verdict,
         )
 
     def _print_report(self, **kwargs):
@@ -225,13 +240,19 @@ class Verifier:
             print(f"  {Colors.BOLD}Base Input SHA-256:{Colors.RESET}{base_sha256}")
             print(f"  {Colors.BOLD}Base Preservation:{Colors.RESET} {'PASSED (Base unchanged)' if base_sha256 != kwargs['sha256'] else 'IDENTICAL'}")
 
-        print(f"\n{Colors.BOLD}Cryptographic Signature & Alignment:{Colors.RESET}")
+        print(f"\n{Colors.BOLD}Cryptographic Signature & Signing Cert:{Colors.RESET}")
         print(f"  • Signature Scheme v1 (JAR): {'✅ VALID' if kwargs['v1_signed'] else '❌ MISSING'}")
         print(f"  • Signature Scheme v2 (APK): {'✅ VALID' if kwargs['v2_signed'] else '❌ MISSING'}")
         print(f"  • Signature Scheme v3 (Key): {'✅ VALID' if kwargs['v3_signed'] else '❌ MISSING'}")
-        print(f"  • 4-Byte Page Alignment:    {'✅ ALIGNED' if kwargs['is_4byte_aligned'] else '❌ MISALIGNED'}")
         print(f"  • Signing Cert Subject:     {kwargs['cert_subject']}")
         print(f"  • Signing Cert SHA-256:     {kwargs['cert_sha256']}")
+
+        print(f"\n{Colors.BOLD}Page Alignment & ELF Segments (Android 15 Compatibility):{Colors.RESET}")
+        print(f"  • 4-Byte ZIP Entry Alignment:    {'✅ ALIGNED' if kwargs['is_4byte_aligned'] else '❌ MISALIGNED'}")
+        print(f"  • 4 KiB Native Page Alignment:   {'✅ PASS' if kwargs.get('all_libs_4k_page_aligned') else '❌ FAIL'}")
+        print(f"  • 16 KiB Native Page Alignment:  {'✅ PASS' if kwargs.get('all_libs_16k_page_aligned') else '⚠️  PARTIAL (4 KiB ZIP)'}")
+        print(f"  • ELF LOAD Segment Alignment:    {'✅ 16 KiB COMPLIANT (0x4000)' if kwargs.get('all_elf_16k_compliant') else '⚠️  4 KiB'}")
+        print(f"  • Alignment Architecture State:  {kwargs.get('alignment_verdict', 'UNKNOWN')}")
 
         print(f"\n{Colors.BOLD}Wiskey Feature Integration:{Colors.RESET}")
         print(f"  • SYSTEM_ALERT_WINDOW:      {'✅ PRESENT' if kwargs['has_overlay_perm'] else '❌ MISSING'}")
