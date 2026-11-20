@@ -57,6 +57,7 @@ public final class WiskeyRamblerBridge {
     private EditorInfo activeEditorInfo;
     private String activePackageName;
     private String activeClassName;
+    private String sessionTargetPackageName = "";
     private Context appContext;
 
     private WiskeyRamblerBridge() {
@@ -110,6 +111,7 @@ public final class WiskeyRamblerBridge {
         this.isCancelled = false;
         this.activeCallback = callback;
         this.currentState = recordingState;
+        this.sessionTargetPackageName = this.activePackageName;
 
         if (recordingState == State.RECORDING_HOLD) {
             WiskeyHapticFeedback.impactMedium(context);
@@ -118,7 +120,7 @@ public final class WiskeyRamblerBridge {
         }
 
         notifyState(recordingState);
-        Log.i(TAG, "Rambler voice session started: " + sessionId + " mode: " + recordingState);
+        Log.i(TAG, "Rambler voice session started: " + sessionId + " mode: " + recordingState + " targetPkg=" + sessionTargetPackageName);
         return sessionId;
     }
 
@@ -135,18 +137,57 @@ public final class WiskeyRamblerBridge {
         notifyState(State.PROCESSING);
 
         // When Rambler returns the speech transcript:
-        // (Hooked via onRamblerTranscriptReceived from GboardRamblerDictationRuntime)
+        // (Hooked via onRamblerOutput from GboardRamblerDictationRuntime)
     }
 
     public synchronized void onRamblerTranscriptReceived(String transcript) {
-        if (transcript == null || transcript.trim().isEmpty() || isCancelled) {
+        onRamblerOutput(0, transcript, transcript, null);
+    }
+
+    /**
+     * Receives structured Rambler output. Preserves native editing (intent 1),
+     * history operations (intent 2), and rewrite/grammar operations (intent 3)
+     * without flattening them into literal text.
+     */
+    public synchronized void onRamblerOutput(int intent, String transcript, String spanText, Object action) {
+        if (isCancelled) {
+            Log.w(TAG, "Discarded late Rambler output for cancelled session: " + currentSessionId);
             return;
         }
-        if (currentState == State.PROCESSING ||
-            currentState == State.RECORDING_TAP ||
-            currentState == State.RECORDING_HOLD ||
-            currentState == State.FINALIZING) {
-            injectTranscript(appContext, currentSessionId, transcript);
+
+        if (currentState != State.PROCESSING &&
+            currentState != State.RECORDING_TAP &&
+            currentState != State.RECORDING_HOLD &&
+            currentState != State.FINALIZING) {
+            return;
+        }
+
+        // Native Rambler editing commands:
+        // Intent 1 = INTENT_EDIT (delete, clear, remove)
+        // Intent 2 = INTENT_EDIT_HISTORY (undo, redo)
+        // Intent 3 = INTENT_REWRITE (capitalize, translate, fix grammar)
+        if (intent == 1 || intent == 2 || intent == 3) {
+            Log.i(TAG, "Rambler native command executed: intent=" + intent + " transcript=" + transcript);
+            WiskeyHapticFeedback.confirmation(appContext);
+            currentState = State.COMPLETED;
+            notifyState(State.COMPLETED);
+
+            mainHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    synchronized (WiskeyRamblerBridge.this) {
+                        currentState = State.IDLE;
+                        notifyState(State.IDLE);
+                    }
+                }
+            }, 200);
+            return;
+        }
+
+        // Ordinary dictation (intent 0, 5) or restored verbatim compose (intent 4)
+        String textToInject = (spanText != null && !spanText.isEmpty()) ? spanText : transcript;
+        if (textToInject != null && !textToInject.trim().isEmpty()) {
+            injectTranscript(appContext, currentSessionId, textToInject);
         }
     }
 
@@ -205,7 +246,7 @@ public final class WiskeyRamblerBridge {
             }
         } else {
             try {
-                injected = com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService.injectFallbackText(transcript);
+                injected = com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService.injectFallbackText(transcript, sessionTargetPackageName);
             } catch (Throwable t) {
                 Log.e(TAG, "Fallback accessibility injection failed", t);
                 injected = false;
