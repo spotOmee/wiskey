@@ -1,0 +1,130 @@
+name: Build Android APK & Send to Telegram
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build variant (debug or release)'
+        required: false
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Compile Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle & Cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+          fi
+
+      - name: Build APK
+        run: |
+          TASK="assembleDebug"
+          if [ "${{ github.event.inputs.build_type }}" = "release" ]; then
+            TASK="assembleRelease"
+          fi
+          if [ -f "./gradlew" ]; then
+            ./gradlew $TASK --no-daemon --stacktrace
+          else
+            gradle $TASK --no-daemon --stacktrace
+          fi
+
+      - name: Collect Output APK
+        run: |
+          mkdir -p final-apk
+          find . -path "*/build/outputs/apk/*/*.apk" -exec cp {} final-apk/ \;
+          ls -lh final-apk/
+
+      - name: Upload APK Artifact (Up to 2 GB)
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: final-apk/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Create GitHub Release for Direct High-Speed Download
+        id: release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-build-${{ github.run_number }}-${{ github.run_id }}"
+          gh release create "$TAG" final-apk/*.apk \
+            --title "APK Build #${{ github.run_number }}" \
+            --notes "Automated Android APK build from commit ${{ github.sha }}"
+          echo "release_url=https://github.com/${{ github.repository }}/releases/tag/${TAG}" >> $GITHUB_OUTPUT
+
+      - name: Deliver APK to Telegram (Auto-Bypass 50 MB Limit)
+        if: success() && env.TELEGRAM_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          REPO_NAME="${{ github.repository }}"
+          RELEASE_URL="${{ steps.release.outputs.release_url }}"
+          MAX_BYTES=50331648 # 48 MB safe threshold for standard Bot API
+
+          for APK_FILE in final-apk/*.apk; do
+            if [ -f "$APK_FILE" ]; then
+              FILE_SIZE=$(stat -c%s "$APK_FILE")
+              FILE_NAME=$(basename "$APK_FILE")
+              SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $FILE_SIZE/1048576}")
+
+              if [ "$FILE_SIZE" -le "$MAX_BYTES" ]; then
+                curl -s -F chat_id="$TELEGRAM_CHAT_ID" \
+                  -F document=@"$APK_FILE" \
+                  -F caption="APK Build Complete: $REPO_NAME ($FILE_NAME - ${SIZE_MB} MB)" \
+                  "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument"
+              else
+                curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+                  -d chat_id="$TELEGRAM_CHAT_ID" \
+                  -d text="Large APK Built ($FILE_NAME - ${SIZE_MB} MB). Direct Download: $RELEASE_URL (Sending 45 MB split parts below...)"
+
+                mkdir -p split-parts
+                zip -s 45m "split-parts/${FILE_NAME}.zip" "$APK_FILE"
+                for PART in split-parts/*; do
+                  curl -s -F chat_id="$TELEGRAM_CHAT_ID" \
+                    -F document=@"$PART" \
+                    -F caption="Part: $(basename "$PART")" \
+                    "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument"
+                done
+                rm -rf split-parts
+              fi
+            fi
+          done
+
+      - name: Notify Telegram on Failure
+        if: failure() && env.TELEGRAM_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            -d chat_id="$TELEGRAM_CHAT_ID" \
+            -d text="APK Build Failed for ${{ github.repository }}. Check Actions logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
