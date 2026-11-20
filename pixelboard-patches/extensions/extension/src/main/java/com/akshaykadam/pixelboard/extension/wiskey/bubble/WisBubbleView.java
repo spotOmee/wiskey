@@ -1,16 +1,22 @@
 package com.akshaykadam.pixelboard.extension.wiskey.bubble;
 
+import android.Manifest;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.Toast;
 
 import com.akshaykadam.pixelboard.extension.wiskey.haptics.WiskeyHapticFeedback;
 import com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge;
@@ -87,10 +93,36 @@ public final class WisBubbleView extends View {
         public void onError(String errorReason) {}
     };
 
+    private boolean checkAudioPermissionContextual() {
+        Context context = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
+        } else {
+            return true;
+        }
+        WiskeyHapticFeedback.rejection(context);
+        Toast.makeText(context, "Microphone permission required for voice dictation", Toast.LENGTH_SHORT).show();
+        try {
+            Intent intent = new Intent(context, Class.forName("com.wiskey.MainActivity"));
+            intent.setAction("com.wiskey.REQUEST_AUDIO_PERMISSION");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            context.startActivity(intent);
+        } catch (Throwable t) {
+            Log.e("WisBubbleView", "Failed to launch contextual audio permission request", t);
+        }
+        return false;
+    }
+
     private final Runnable longPressRunnable = new Runnable() {
         @Override
         public void run() {
             if (!isDragging) {
+                if (!checkAudioPermissionContextual()) {
+                    return;
+                }
                 isHolding = true;
                 WiskeyRamblerBridge.getInstance().startHoldSession(getContext(), null);
                 startPulsing();
@@ -304,6 +336,9 @@ public final class WisBubbleView extends View {
         WiskeyRamblerBridge.State state = bridge.getCurrentState();
 
         if (state == WiskeyRamblerBridge.State.IDLE) {
+            if (!checkAudioPermissionContextual()) {
+                return;
+            }
             bridge.startTapSession(getContext(), null);
             startPulsing();
         } else if (state == WiskeyRamblerBridge.State.RECORDING_TAP) {

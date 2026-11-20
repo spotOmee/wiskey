@@ -1,5 +1,6 @@
 package com.wiskey
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -14,6 +15,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,22 +51,57 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: SharedPreferences
+    private var resumeTrigger by mutableStateOf(0)
+    private val requestAudioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        resumeTrigger++
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         prefs = getSharedPreferences("wiskey_settings", Context.MODE_PRIVATE)
 
+        handleAudioPermissionIntent(intent)
+
         setContent {
             ComposeEmptyActivityTheme {
-                WiskeyMasterDashboard(prefs = prefs)
+                WiskeyMasterDashboard(
+                    prefs = prefs,
+                    resumeTrigger = resumeTrigger,
+                    onRequestAudioPermission = {
+                        requestAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTrigger++
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAudioPermissionIntent(intent)
+    }
+
+    private fun handleAudioPermissionIntent(intent: Intent?) {
+        if (intent?.action == "com.wiskey.REQUEST_AUDIO_PERMISSION") {
+            requestAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 }
 
 @Composable
-fun WiskeyMasterDashboard(prefs: SharedPreferences) {
+fun WiskeyMasterDashboard(
+    prefs: SharedPreferences,
+    resumeTrigger: Int = 0,
+    onRequestAudioPermission: () -> Unit = {}
+) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -91,7 +129,7 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
     var isTerminalSafeMode by remember { mutableStateOf(prefs.getBoolean("terminal_safe_mode", true)) }
     var isBracketedPaste by remember { mutableStateOf(prefs.getBoolean("terminal_bracketed_paste", true)) }
 
-    // Sequential 3-Step Permission Gate States
+    // Sequential Permission Gate States
     var isOverlayGranted by remember {
         mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true)
     }
@@ -105,8 +143,17 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
         val services = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
         mutableStateOf(services.contains(context.packageName))
     }
+    var isAudioGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
 
-    val canActivateBubble = isOverlayGranted
+    // Critical Requirement 2: Bubble activation requires both Overlay AND Accessibility
+    val canActivateBubble = isOverlayGranted && isAccessibilityGranted
 
     // KEY Keyboard Activation States
     var isKeyEnabled by remember { mutableStateOf(false) }
@@ -128,9 +175,13 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
         }
         val services = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
         isAccessibilityGranted = services.contains(context.packageName)
+        isAudioGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeTrigger) {
         refreshKeyStatus()
         refreshWisPermissions()
     }
@@ -271,6 +322,7 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
                         isOverlayGranted = isOverlayGranted,
                         isAccessibilityGranted = isAccessibilityGranted,
                         isBatteryOptimized = isBatteryOptimized,
+                        isAudioGranted = isAudioGranted,
                         canActivateBubble = canActivateBubble,
                         onRequestOverlay = {
                             triggerHaptic()
@@ -297,11 +349,19 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
                                 context.startActivity(intent)
                             }
                         },
+                        onRequestAudio = {
+                            triggerHaptic()
+                            onRequestAudioPermission()
+                        },
                         isBubbleEnabled = isBubbleEnabled,
                         onToggleBubble = { enabled ->
                             triggerHaptic()
                             if (enabled && !canActivateBubble) {
-                                Toast.makeText(context, "Grant Display over other apps to activate", Toast.LENGTH_SHORT).show()
+                                if (!isOverlayGranted) {
+                                    Toast.makeText(context, "Grant Display over other apps to activate", Toast.LENGTH_SHORT).show()
+                                } else if (!isAccessibilityGranted) {
+                                    Toast.makeText(context, "Enable VoiceAccessibilityService to activate", Toast.LENGTH_SHORT).show()
+                                }
                             } else {
                                 isBubbleEnabled = enabled
                                 prefs.edit().putBoolean("bubble_enabled", enabled).apply()
@@ -711,10 +771,12 @@ fun WisDashboardScreen(
     isOverlayGranted: Boolean,
     isAccessibilityGranted: Boolean,
     isBatteryOptimized: Boolean,
+    isAudioGranted: Boolean,
     canActivateBubble: Boolean,
     onRequestOverlay: () -> Unit,
     onRequestAccessibility: () -> Unit,
     onRequestBattery: () -> Unit,
+    onRequestAudio: () -> Unit,
     isBubbleEnabled: Boolean,
     onToggleBubble: (Boolean) -> Unit,
     bubbleShape: String,
@@ -765,7 +827,7 @@ fun WisDashboardScreen(
             modifier = Modifier.padding(bottom = 20.dp)
         )
 
-        // 3-Step Setup Gate
+        // Setup Gate (Step 1 Mandatory, Step 2 Mandatory, Step 3 Recommended, Mic Contextual)
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -795,12 +857,18 @@ fun WisDashboardScreen(
                     onRequest = onRequestBattery,
                     isRecommendedOnly = true
                 )
+                WiskeyGateRow(
+                    step = "4",
+                    title = "Microphone (Voice)",
+                    isGranted = isAudioGranted,
+                    onRequest = onRequestAudio
+                )
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Master Controller Card
+        // Master Controller Card with Honest Status
         WiskeyCard {
             Row(
                 modifier = Modifier
@@ -816,8 +884,15 @@ fun WisDashboardScreen(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    val statusText = when {
+                        !isOverlayGranted -> "Setup incomplete (Overlay required)"
+                        !isAccessibilityGranted -> "Setup incomplete (Accessibility required)"
+                        !isBubbleEnabled -> "Ready (Disabled)"
+                        isBatteryOptimized -> "Active (Fully configured)"
+                        else -> "Active (Standard)"
+                    }
                     Text(
-                        text = if (isBubbleEnabled) "Active on display" else "Disabled",
+                        text = statusText,
                         color = if (isBubbleEnabled) WiskeyTextPrimary else WiskeyTextTertiary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 2.dp)
