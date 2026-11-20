@@ -522,7 +522,7 @@ fun WisDashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
-                horizontalAlignment = Alignment.CenterAlignmentLine
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = "Live Bubble Preview",
