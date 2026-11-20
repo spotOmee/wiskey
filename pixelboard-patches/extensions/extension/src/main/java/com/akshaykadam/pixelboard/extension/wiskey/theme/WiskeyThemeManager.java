@@ -26,11 +26,17 @@ public final class WiskeyThemeManager {
     public static final String PREF_BUBBLE_X = "wiskey_bubble_x";
     public static final String PREF_BUBBLE_Y = "wiskey_bubble_y";
 
-    // 4 Built-in OLED Monochrome Presets
-    public static final String THEME_DARK_OLED = "dark_oled";
+    // 5 Built-in Wiskey Choices
+    public static final String THEME_BLACK = "black";
     public static final String THEME_DEFAULT_BLACK = "default_black";
-    public static final String THEME_BLACK_AND_WHITE = "black_and_white";
-    public static final String THEME_SOLID_BLACK = "solid_black";
+    public static final String THEME_WHITE = "white";
+    public static final String THEME_BLACK_WHITE = "black_white";
+    public static final String THEME_OLED_BLACK = "oled_black";
+
+    // Backward compatibility aliases
+    public static final String THEME_DARK_OLED = THEME_OLED_BLACK;
+    public static final String THEME_SOLID_BLACK = THEME_BLACK;
+    public static final String THEME_BLACK_AND_WHITE = THEME_BLACK_WHITE;
 
     // Default OLED Palette Tokens
     public static final int COLOR_CANVAS_OLED = 0xFF000000;
@@ -65,7 +71,7 @@ public final class WiskeyThemeManager {
 
     public static String getSelectedTheme(Context context) {
         SharedPreferences prefs = resolvePrefs(context);
-        return prefs != null ? prefs.getString(PREF_SELECTED_THEME, THEME_DARK_OLED) : THEME_DARK_OLED;
+        return prefs != null ? prefs.getString(PREF_SELECTED_THEME, THEME_OLED_BLACK) : THEME_OLED_BLACK;
     }
 
     public static void setSelectedTheme(Context context, String themeId) {
