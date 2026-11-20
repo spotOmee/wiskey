@@ -38,10 +38,11 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install System Toolchain & Build Dependencies
+      - name: Configure Android Build Tools Path & Directories
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq aapt zipalign apksigner smali baksmali zip unzip curl jq
+          BUILD_TOOLS_DIR=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
+          echo "$BUILD_TOOLS_DIR" >> $GITHUB_PATH
           mkdir -p output output/debug-wrapper backups/pixelboard_baseline
 
       - name: Obtain Production Wiskey Artifact
