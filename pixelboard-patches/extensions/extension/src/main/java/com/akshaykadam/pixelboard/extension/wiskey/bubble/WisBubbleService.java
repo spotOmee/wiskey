@@ -83,8 +83,12 @@ public final class WisBubbleService extends Service {
                     PixelFormat.TRANSLUCENT);
 
             params.gravity = Gravity.TOP | Gravity.START;
-            params.x = (int) WiskeyThemeManager.getBubblePositionX(this, 40);
-            params.y = (int) WiskeyThemeManager.getBubblePositionY(this, 300);
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int defaultSizePx = (int) (WiskeyThemeManager.getBubbleSizeDp(this) * dm.density);
+            float defaultX = dm.widthPixels - defaultSizePx - (16 * dm.density);
+            float defaultY = dm.heightPixels * 0.45f;
+            params.x = (int) WiskeyThemeManager.getBubblePositionX(this, defaultX);
+            params.y = (int) WiskeyThemeManager.getBubblePositionY(this, defaultY);
 
             bubbleView = new WisBubbleView(this);
             bubbleView.setDragListener(new WisBubbleView.DragListener() {

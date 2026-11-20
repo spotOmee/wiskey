@@ -469,12 +469,13 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     private void showThemeSelectorDialog() {
-        final String[] themes = {"Dark OLED", "Default Black", "Black & White", "Solid Black"};
+        final String[] themes = {"Black", "Default Black", "White", "Black-White", "OLED Black"};
         final String[] themeIds = {
-                WiskeyThemeManager.THEME_DARK_OLED,
+                WiskeyThemeManager.THEME_BLACK,
                 WiskeyThemeManager.THEME_DEFAULT_BLACK,
-                WiskeyThemeManager.THEME_BLACK_AND_WHITE,
-                WiskeyThemeManager.THEME_SOLID_BLACK
+                WiskeyThemeManager.THEME_WHITE,
+                WiskeyThemeManager.THEME_BLACK_WHITE,
+                WiskeyThemeManager.THEME_OLED_BLACK
         };
 
         String currentId = WiskeyThemeManager.getSelectedTheme(activity);

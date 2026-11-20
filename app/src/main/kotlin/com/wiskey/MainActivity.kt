@@ -1,23 +1,22 @@
 package com.wiskey
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
-import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,10 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -67,15 +64,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun WiskeyMasterDashboard(prefs: SharedPreferences) {
     val coroutineScope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val context = LocalContext.current
     val view = LocalView.current
+
+    // Onboarding / Terms State
+    var termsAccepted by remember { mutableStateOf(prefs.getBoolean("terms_accepted_v1", false)) }
+
+    // Segmented Page State (Defaults to KEY if onboarding is done)
+    val initialPage = if (termsAccepted) 1 else 0
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { 2 })
 
     // WIS Bubble States
     var isBubbleEnabled by remember { mutableStateOf(prefs.getBoolean("bubble_enabled", false)) }
     var bubbleShape by remember { mutableStateOf(prefs.getString("bubble_shape", "Circle") ?: "Circle") }
-    var bubbleSize by remember { mutableStateOf(prefs.getFloat("bubble_size", 56f)) }
-    var bubbleOpacity by remember { mutableStateOf(prefs.getFloat("bubble_opacity", 0.90f)) }
+    var bubbleSize by remember { mutableStateOf(prefs.getFloat("bubble_size", 52f)) }
+    var bubbleOpacity by remember { mutableStateOf(prefs.getFloat("bubble_opacity", 0.85f)) }
     var bubbleHue by remember { mutableStateOf(prefs.getFloat("bubble_hue", 0f)) }
     var bubbleSat by remember { mutableStateOf(prefs.getFloat("bubble_sat", 0f)) }
     var bubbleVal by remember { mutableStateOf(prefs.getFloat("bubble_val", 0f)) }
@@ -87,8 +90,60 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
     var isTerminalSafeMode by remember { mutableStateOf(prefs.getBoolean("terminal_safe_mode", true)) }
     var isBracketedPaste by remember { mutableStateOf(prefs.getBoolean("terminal_bracketed_paste", true)) }
 
-    // KEY Keyboard States
-    var selectedTheme by remember { mutableStateOf(prefs.getString("theme_preset", "Dark OLED") ?: "Dark OLED") }
+    // Sequential 3-Step Permission Gate States
+    var isOverlayGranted by remember {
+        mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true)
+    }
+    val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    var isBatteryOptimized by remember {
+        mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && powerManager != null) {
+            powerManager.isIgnoringBatteryOptimizations(context.packageName)
+        } else true)
+    }
+    var isAccessibilityGranted by remember {
+        val services = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        mutableStateOf(services.contains(context.packageName))
+    }
+
+    val allWisPermissionsGranted = isOverlayGranted && isAccessibilityGranted && isBatteryOptimized
+
+    // KEY Keyboard Activation States
+    var isKeyEnabled by remember { mutableStateOf(false) }
+    var isKeySelected by remember { mutableStateOf(false) }
+
+    fun refreshKeyStatus() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        isKeyEnabled = imm?.enabledInputMethodList?.any { it.packageName == context.packageName } == true
+        val defaultIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
+        isKeySelected = defaultIme.contains(context.packageName)
+    }
+
+    fun refreshWisPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            isOverlayGranted = Settings.canDrawOverlays(context)
+            if (powerManager != null) {
+                isBatteryOptimized = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+            }
+        }
+        val services = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        isAccessibilityGranted = services.contains(context.packageName)
+    }
+
+    LaunchedEffect(Unit) {
+        refreshKeyStatus()
+        refreshWisPermissions()
+    }
+
+    // KEY Keyboard Preferences
+    var selectedTheme by remember { mutableStateOf(prefs.getString("theme_preset", "OLED Black") ?: "OLED Black") }
+    var charHue by remember { mutableStateOf(prefs.getFloat("char_hue", 0f)) }
+    var charSat by remember { mutableStateOf(prefs.getFloat("char_sat", 0f)) }
+    var charVal by remember { mutableStateOf(prefs.getFloat("char_val", 1f)) }
+
+    var enterHue by remember { mutableStateOf(prefs.getFloat("enter_hue", 0f)) }
+    var enterSat by remember { mutableStateOf(prefs.getFloat("enter_sat", 0f)) }
+    var enterVal by remember { mutableStateOf(prefs.getFloat("enter_val", 0.12f)) }
+
     var numberRow by remember { mutableStateOf(prefs.getBoolean("pref_number_row", false)) }
     var numberRowPasswords by remember { mutableStateOf(prefs.getBoolean("pref_number_row_passwords", true)) }
     var emojiKey by remember { mutableStateOf(prefs.getBoolean("pref_emoji_key", true)) }
@@ -113,310 +168,493 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
     var voiceTyping by remember { mutableStateOf(prefs.getBoolean("pref_voice_typing", true)) }
     var clipboardRetention by remember { mutableStateOf(prefs.getString("pref_clipboard_retention", "24 hours") ?: "24 hours") }
 
+    // Physical Keyboard Shortcut Strip Latches
+    var isCtrlLatched by remember { mutableStateOf(false) }
+    var isAltLatched by remember { mutableStateOf(false) }
+    var isWinLatched by remember { mutableStateOf(false) }
+    var isCapsLatched by remember { mutableStateOf(false) }
+
     fun triggerHaptic() {
         if (isHapticEnabled) {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
 
-    Scaffold(
-        containerColor = WiskeyBlack,
-        topBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                // Fixed Top-Center Connected Segmented Control [ WIS | KEY ]
-                Row(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = WiskeyBlack,
+            topBar = {
+                Box(
                     modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(WiskeySurface2)
-                        .border(1.dp, WiskeyBorderSubtle, RoundedCornerShape(19.dp))
-                        .padding(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val isWis = pagerState.currentPage == 0
-
-                    Box(
+                    // Fixed Top-Center Connected Segmented Control [ WIS | KEY ]
+                    Row(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .width(82.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isWis) WiskeySurface3 else Color.Transparent)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                triggerHaptic()
-                                coroutineScope.launch { pagerState.animateScrollToPage(0) }
-                            },
-                        contentAlignment = Alignment.Center
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(19.dp))
+                            .background(WiskeySurface2)
+                            .border(1.dp, WiskeyBorderSubtle, RoundedCornerShape(19.dp))
+                            .padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "WIS",
-                            color = if (isWis) WiskeyTextPrimary else WiskeyTextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = if (isWis) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 1.sp
-                        )
-                    }
+                        val isWis = pagerState.currentPage == 0
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(82.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isWis) WiskeySurface3 else Color.Transparent)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    triggerHaptic()
+                                    coroutineScope.launch { pagerState.animateScrollToPage(0) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "WIS",
+                                color = if (isWis) WiskeyTextPrimary else WiskeyTextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (isWis) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 1.sp
+                            )
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(82.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (!isWis) WiskeySurface3 else Color.Transparent)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                triggerHaptic()
-                                coroutineScope.launch { pagerState.animateScrollToPage(1) }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "KEY",
-                            color = if (!isWis) WiskeyTextPrimary else WiskeyTextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = if (!isWis) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 1.sp
-                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(82.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (!isWis) WiskeySurface3 else Color.Transparent)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    triggerHaptic()
+                                    coroutineScope.launch { pagerState.animateScrollToPage(1) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "KEY",
+                                color = if (!isWis) WiskeyTextPrimary else WiskeyTextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (!isWis) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 1.sp
+                            )
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) { page ->
-            if (page == 0) {
-                WisDashboardScreen(
-                    isBubbleEnabled = isBubbleEnabled,
-                    onToggleBubble = { enabled ->
-                        triggerHaptic()
-                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
+        ) { innerPadding ->
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) { page ->
+                if (page == 0) {
+                    WisDashboardScreen(
+                        isOverlayGranted = isOverlayGranted,
+                        isAccessibilityGranted = isAccessibilityGranted,
+                        isBatteryOptimized = isBatteryOptimized,
+                        allWisPermissionsGranted = allWisPermissionsGranted,
+                        onRequestOverlay = {
+                            triggerHaptic()
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                context.startActivity(intent)
+                            }
+                        },
+                        onRequestAccessibility = {
+                            triggerHaptic()
+                            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                             context.startActivity(intent)
-                            Toast.makeText(context, "Grant overlay permission to enable Bubble", Toast.LENGTH_LONG).show()
-                        } else {
-                            isBubbleEnabled = enabled
-                            prefs.edit().putBoolean("bubble_enabled", enabled).apply()
+                        },
+                        onRequestBattery = {
+                            triggerHaptic()
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                context.startActivity(intent)
+                            }
+                        },
+                        isBubbleEnabled = isBubbleEnabled,
+                        onToggleBubble = { enabled ->
+                            triggerHaptic()
+                            if (enabled && !allWisPermissionsGranted) {
+                                Toast.makeText(context, "Complete setup steps 1-3 to activate", Toast.LENGTH_SHORT).show()
+                            } else {
+                                isBubbleEnabled = enabled
+                                prefs.edit().putBoolean("bubble_enabled", enabled).apply()
+                                val intent = Intent().setClassName(context.packageName, "com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService")
+                                try {
+                                    if (enabled) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                            context.startForegroundService(intent)
+                                        } else {
+                                            context.startService(intent)
+                                        }
+                                    } else {
+                                        context.stopService(intent)
+                                    }
+                                } catch (ignored: Throwable) {}
+                            }
+                        },
+                        bubbleShape = bubbleShape,
+                        onShapeChange = {
+                            triggerHaptic()
+                            bubbleShape = it
+                            prefs.edit().putString("bubble_shape", it).apply()
+                        },
+                        bubbleSize = bubbleSize,
+                        onSizeChange = {
+                            bubbleSize = it
+                            prefs.edit().putFloat("bubble_size", it).apply()
+                        },
+                        bubbleOpacity = bubbleOpacity,
+                        onOpacityChange = {
+                            bubbleOpacity = it
+                            prefs.edit().putFloat("bubble_opacity", it).apply()
+                        },
+                        bubbleHue = bubbleHue,
+                        bubbleSat = bubbleSat,
+                        bubbleVal = bubbleVal,
+                        onHsvChange = { h, s, v ->
+                            bubbleHue = h
+                            bubbleSat = s
+                            bubbleVal = v
+                            prefs.edit()
+                                .putFloat("bubble_hue", h)
+                                .putFloat("bubble_sat", s)
+                                .putFloat("bubble_val", v)
+                                .apply()
+                        },
+                        isIdleShrink = isIdleShrink,
+                        onToggleIdleShrink = {
+                            triggerHaptic()
+                            isIdleShrink = it
+                            prefs.edit().putBoolean("bubble_idle_shrink", it).apply()
+                        },
+                        isEdgeSnap = isEdgeSnap,
+                        onToggleEdgeSnap = {
+                            triggerHaptic()
+                            isEdgeSnap = it
+                            prefs.edit().putBoolean("bubble_edge_snap", it).apply()
+                        },
+                        gestureMode = gestureMode,
+                        onGestureModeChange = {
+                            triggerHaptic()
+                            gestureMode = it
+                            prefs.edit().putString("bubble_gesture_mode", it).apply()
+                        },
+                        isHapticEnabled = isHapticEnabled,
+                        onToggleHaptics = {
+                            isHapticEnabled = it
+                            prefs.edit().putBoolean("haptics_enabled", it).apply()
+                            if (it) triggerHaptic()
+                        },
+                        hapticIntensity = hapticIntensity,
+                        onHapticIntensityChange = {
+                            triggerHaptic()
+                            hapticIntensity = it
+                            prefs.edit().putString("haptic_intensity", it).apply()
+                        },
+                        isTerminalSafeMode = isTerminalSafeMode,
+                        onToggleTerminalSafe = {
+                            triggerHaptic()
+                            isTerminalSafeMode = it
+                            prefs.edit().putBoolean("terminal_safe_mode", it).apply()
+                        },
+                        isBracketedPaste = isBracketedPaste,
+                        onToggleBracketedPaste = {
+                            triggerHaptic()
+                            isBracketedPaste = it
+                            prefs.edit().putBoolean("terminal_bracketed_paste", it).apply()
                         }
-                    },
-                    bubbleShape = bubbleShape,
-                    onShapeChange = {
-                        triggerHaptic()
-                        bubbleShape = it
-                        prefs.edit().putString("bubble_shape", it).apply()
-                    },
-                    bubbleSize = bubbleSize,
-                    onSizeChange = {
-                        bubbleSize = it
-                        prefs.edit().putFloat("bubble_size", it).apply()
-                    },
-                    bubbleOpacity = bubbleOpacity,
-                    onOpacityChange = {
-                        bubbleOpacity = it
-                        prefs.edit().putFloat("bubble_opacity", it).apply()
-                    },
-                    bubbleHue = bubbleHue,
-                    bubbleSat = bubbleSat,
-                    bubbleVal = bubbleVal,
-                    onHsvChange = { h, s, v ->
-                        bubbleHue = h
-                        bubbleSat = s
-                        bubbleVal = v
-                        prefs.edit()
-                            .putFloat("bubble_hue", h)
-                            .putFloat("bubble_sat", s)
-                            .putFloat("bubble_val", v)
-                            .apply()
-                    },
-                    isIdleShrink = isIdleShrink,
-                    onToggleIdleShrink = {
-                        triggerHaptic()
-                        isIdleShrink = it
-                        prefs.edit().putBoolean("bubble_idle_shrink", it).apply()
-                    },
-                    isEdgeSnap = isEdgeSnap,
-                    onToggleEdgeSnap = {
-                        triggerHaptic()
-                        isEdgeSnap = it
-                        prefs.edit().putBoolean("bubble_edge_snap", it).apply()
-                    },
-                    gestureMode = gestureMode,
-                    onGestureModeChange = {
-                        triggerHaptic()
-                        gestureMode = it
-                        prefs.edit().putString("bubble_gesture_mode", it).apply()
-                    },
-                    isHapticEnabled = isHapticEnabled,
-                    onToggleHaptics = {
-                        isHapticEnabled = it
-                        prefs.edit().putBoolean("haptics_enabled", it).apply()
-                        if (it) triggerHaptic()
-                    },
-                    hapticIntensity = hapticIntensity,
-                    onHapticIntensityChange = {
-                        triggerHaptic()
-                        hapticIntensity = it
-                        prefs.edit().putString("haptic_intensity", it).apply()
-                    },
-                    isTerminalSafeMode = isTerminalSafeMode,
-                    onToggleTerminalSafe = {
-                        triggerHaptic()
-                        isTerminalSafeMode = it
-                        prefs.edit().putBoolean("terminal_safe_mode", it).apply()
-                    },
-                    isBracketedPaste = isBracketedPaste,
-                    onToggleBracketedPaste = {
-                        triggerHaptic()
-                        isBracketedPaste = it
-                        prefs.edit().putBoolean("terminal_bracketed_paste", it).apply()
+                    )
+                } else {
+                    KeyDashboardScreen(
+                        isKeyEnabled = isKeyEnabled,
+                        isKeySelected = isKeySelected,
+                        onEnableKey = {
+                            triggerHaptic()
+                            val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                            context.startActivity(intent)
+                        },
+                        onSelectKey = {
+                            triggerHaptic()
+                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                            imm?.showInputMethodPicker()
+                        },
+                        selectedTheme = selectedTheme,
+                        onSelectTheme = {
+                            triggerHaptic()
+                            selectedTheme = it
+                            prefs.edit().putString("theme_preset", it).apply()
+                        },
+                        charHue = charHue,
+                        charSat = charSat,
+                        charVal = charVal,
+                        onCharHsvChange = { h, s, v ->
+                            charHue = h
+                            charSat = s
+                            charVal = v
+                            prefs.edit()
+                                .putFloat("char_hue", h)
+                                .putFloat("char_sat", s)
+                                .putFloat("char_val", v)
+                                .apply()
+                        },
+                        enterHue = enterHue,
+                        enterSat = enterSat,
+                        enterVal = enterVal,
+                        onEnterHsvChange = { h, s, v ->
+                            enterHue = h
+                            enterSat = s
+                            enterVal = v
+                            prefs.edit()
+                                .putFloat("enter_hue", h)
+                                .putFloat("enter_sat", s)
+                                .putFloat("enter_val", v)
+                                .apply()
+                        },
+                        isCtrlLatched = isCtrlLatched,
+                        isAltLatched = isAltLatched,
+                        isWinLatched = isWinLatched,
+                        isCapsLatched = isCapsLatched,
+                        onToggleCtrl = { isCtrlLatched = !isCtrlLatched; triggerHaptic() },
+                        onToggleAlt = { isAltLatched = !isAltLatched; triggerHaptic() },
+                        onToggleWin = { isWinLatched = !isWinLatched; triggerHaptic() },
+                        onToggleCaps = { isCapsLatched = !isCapsLatched; triggerHaptic() },
+                        onResetModifiers = {
+                            isCtrlLatched = false
+                            isAltLatched = false
+                            isWinLatched = false
+                            isCapsLatched = false
+                            triggerHaptic()
+                        },
+                        numberRow = numberRow,
+                        onToggleNumberRow = {
+                            triggerHaptic()
+                            numberRow = it
+                            prefs.edit().putBoolean("pref_number_row", it).apply()
+                        },
+                        numberRowPasswords = numberRowPasswords,
+                        onToggleNumberRowPasswords = {
+                            triggerHaptic()
+                            numberRowPasswords = it
+                            prefs.edit().putBoolean("pref_number_row_passwords", it).apply()
+                        },
+                        emojiKey = emojiKey,
+                        onToggleEmojiKey = {
+                            triggerHaptic()
+                            emojiKey = it
+                            prefs.edit().putBoolean("pref_emoji_key", it).apply()
+                        },
+                        commaKey = commaKey,
+                        onToggleCommaKey = {
+                            triggerHaptic()
+                            commaKey = it
+                            prefs.edit().putBoolean("pref_comma_key", it).apply()
+                        },
+                        periodKey = periodKey,
+                        onTogglePeriodKey = {
+                            triggerHaptic()
+                            periodKey = it
+                            prefs.edit().putBoolean("pref_period_key", it).apply()
+                        },
+                        doubleSpacePeriod = doubleSpacePeriod,
+                        onToggleDoubleSpacePeriod = {
+                            triggerHaptic()
+                            doubleSpacePeriod = it
+                            prefs.edit().putBoolean("pref_double_space_period", it).apply()
+                        },
+                        suggestionStrip = suggestionStrip,
+                        onToggleSuggestionStrip = {
+                            triggerHaptic()
+                            suggestionStrip = it
+                            prefs.edit().putBoolean("pref_suggestion_strip", it).apply()
+                        },
+                        keySound = keySound,
+                        onToggleKeySound = {
+                            triggerHaptic()
+                            keySound = it
+                            prefs.edit().putBoolean("pref_key_sound", it).apply()
+                        },
+                        keyVibration = keyVibration,
+                        onToggleKeyVibration = {
+                            triggerHaptic()
+                            keyVibration = it
+                            prefs.edit().putBoolean("pref_key_vibration", it).apply()
+                        },
+                        keyPopup = keyPopup,
+                        onToggleKeyPopup = {
+                            triggerHaptic()
+                            keyPopup = it
+                            prefs.edit().putBoolean("pref_key_popup", it).apply()
+                        },
+                        autoCorrection = autoCorrection,
+                        onToggleAutoCorrection = {
+                            triggerHaptic()
+                            autoCorrection = it
+                            prefs.edit().putBoolean("pref_auto_correction", it).apply()
+                        },
+                        autoCapitalization = autoCapitalization,
+                        onToggleAutoCapitalization = {
+                            triggerHaptic()
+                            autoCapitalization = it
+                            prefs.edit().putBoolean("pref_auto_capitalization", it).apply()
+                        },
+                        spellCheck = spellCheck,
+                        onToggleSpellCheck = {
+                            triggerHaptic()
+                            spellCheck = it
+                            prefs.edit().putBoolean("pref_spell_check", it).apply()
+                        },
+                        nextWordSuggestions = nextWordSuggestions,
+                        onToggleNextWordSuggestions = {
+                            triggerHaptic()
+                            nextWordSuggestions = it
+                            prefs.edit().putBoolean("pref_next_word", it).apply()
+                        },
+                        glideTyping = glideTyping,
+                        onToggleGlideTyping = {
+                            triggerHaptic()
+                            glideTyping = it
+                            prefs.edit().putBoolean("pref_glide_typing", it).apply()
+                        },
+                        glideTrail = glideTrail,
+                        onToggleGlideTrail = {
+                            triggerHaptic()
+                            glideTrail = it
+                            prefs.edit().putBoolean("pref_glide_trail", it).apply()
+                        },
+                        glideDelete = glideDelete,
+                        onToggleGlideDelete = {
+                            triggerHaptic()
+                            glideDelete = it
+                            prefs.edit().putBoolean("pref_glide_delete", it).apply()
+                        },
+                        glideCursor = glideCursor,
+                        onToggleGlideCursor = {
+                            triggerHaptic()
+                            glideCursor = it
+                            prefs.edit().putBoolean("pref_glide_cursor", it).apply()
+                        },
+                        voiceTyping = voiceTyping,
+                        onToggleVoiceTyping = {
+                            triggerHaptic()
+                            voiceTyping = it
+                            prefs.edit().putBoolean("pref_voice_typing", it).apply()
+                        },
+                        clipboardRetention = clipboardRetention,
+                        onSelectClipboardRetention = {
+                            triggerHaptic()
+                            clipboardRetention = it
+                            prefs.edit().putString("pref_clipboard_retention", it).apply()
+                        }
+                    )
+                }
+            }
+        }
+
+        // Onboarding / Terms Dialog (Shown on first launch)
+        AnimatedVisibility(
+            visible = !termsAccepted,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            WiskeyOnboardingOverlay(
+                onAccept = {
+                    triggerHaptic()
+                    prefs.edit().putBoolean("terms_accepted_v1", true).apply()
+                    termsAccepted = true
+                    coroutineScope.launch {
+                        pagerState.scrollToPage(1) // Default to KEY dashboard
                     }
-                )
-            } else {
-                KeyDashboardScreen(
-                    selectedTheme = selectedTheme,
-                    onSelectTheme = {
-                        triggerHaptic()
-                        selectedTheme = it
-                        prefs.edit().putString("theme_preset", it).apply()
-                    },
-                    numberRow = numberRow,
-                    onToggleNumberRow = {
-                        triggerHaptic()
-                        numberRow = it
-                        prefs.edit().putBoolean("pref_number_row", it).apply()
-                    },
-                    numberRowPasswords = numberRowPasswords,
-                    onToggleNumberRowPasswords = {
-                        triggerHaptic()
-                        numberRowPasswords = it
-                        prefs.edit().putBoolean("pref_number_row_passwords", it).apply()
-                    },
-                    emojiKey = emojiKey,
-                    onToggleEmojiKey = {
-                        triggerHaptic()
-                        emojiKey = it
-                        prefs.edit().putBoolean("pref_emoji_key", it).apply()
-                    },
-                    commaKey = commaKey,
-                    onToggleCommaKey = {
-                        triggerHaptic()
-                        commaKey = it
-                        prefs.edit().putBoolean("pref_comma_key", it).apply()
-                    },
-                    periodKey = periodKey,
-                    onTogglePeriodKey = {
-                        triggerHaptic()
-                        periodKey = it
-                        prefs.edit().putBoolean("pref_period_key", it).apply()
-                    },
-                    doubleSpacePeriod = doubleSpacePeriod,
-                    onToggleDoubleSpacePeriod = {
-                        triggerHaptic()
-                        doubleSpacePeriod = it
-                        prefs.edit().putBoolean("pref_double_space_period", it).apply()
-                    },
-                    suggestionStrip = suggestionStrip,
-                    onToggleSuggestionStrip = {
-                        triggerHaptic()
-                        suggestionStrip = it
-                        prefs.edit().putBoolean("pref_suggestion_strip", it).apply()
-                    },
-                    keySound = keySound,
-                    onToggleKeySound = {
-                        triggerHaptic()
-                        keySound = it
-                        prefs.edit().putBoolean("pref_key_sound", it).apply()
-                    },
-                    keyVibration = keyVibration,
-                    onToggleKeyVibration = {
-                        triggerHaptic()
-                        keyVibration = it
-                        prefs.edit().putBoolean("pref_key_vibration", it).apply()
-                    },
-                    keyPopup = keyPopup,
-                    onToggleKeyPopup = {
-                        triggerHaptic()
-                        keyPopup = it
-                        prefs.edit().putBoolean("pref_key_popup", it).apply()
-                    },
-                    autoCorrection = autoCorrection,
-                    onToggleAutoCorrection = {
-                        triggerHaptic()
-                        autoCorrection = it
-                        prefs.edit().putBoolean("pref_auto_correction", it).apply()
-                    },
-                    autoCapitalization = autoCapitalization,
-                    onToggleAutoCapitalization = {
-                        triggerHaptic()
-                        autoCapitalization = it
-                        prefs.edit().putBoolean("pref_auto_capitalization", it).apply()
-                    },
-                    spellCheck = spellCheck,
-                    onToggleSpellCheck = {
-                        triggerHaptic()
-                        spellCheck = it
-                        prefs.edit().putBoolean("pref_spell_check", it).apply()
-                    },
-                    nextWordSuggestions = nextWordSuggestions,
-                    onToggleNextWordSuggestions = {
-                        triggerHaptic()
-                        nextWordSuggestions = it
-                        prefs.edit().putBoolean("pref_next_word", it).apply()
-                    },
-                    glideTyping = glideTyping,
-                    onToggleGlideTyping = {
-                        triggerHaptic()
-                        glideTyping = it
-                        prefs.edit().putBoolean("pref_glide_typing", it).apply()
-                    },
-                    glideTrail = glideTrail,
-                    onToggleGlideTrail = {
-                        triggerHaptic()
-                        glideTrail = it
-                        prefs.edit().putBoolean("pref_glide_trail", it).apply()
-                    },
-                    glideDelete = glideDelete,
-                    onToggleGlideDelete = {
-                        triggerHaptic()
-                        glideDelete = it
-                        prefs.edit().putBoolean("pref_glide_delete", it).apply()
-                    },
-                    glideCursor = glideCursor,
-                    onToggleGlideCursor = {
-                        triggerHaptic()
-                        glideCursor = it
-                        prefs.edit().putBoolean("pref_glide_cursor", it).apply()
-                    },
-                    voiceTyping = voiceTyping,
-                    onToggleVoiceTyping = {
-                        triggerHaptic()
-                        voiceTyping = it
-                        prefs.edit().putBoolean("pref_voice_typing", it).apply()
-                    },
-                    clipboardRetention = clipboardRetention,
-                    onSelectClipboardRetention = {
-                        triggerHaptic()
-                        clipboardRetention = it
-                        prefs.edit().putString("pref_clipboard_retention", it).apply()
-                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun WiskeyOnboardingOverlay(onAccept: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.94f))
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(WiskeySurface1)
+                .border(1.dp, WiskeyBorderStrong, RoundedCornerShape(20.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Wiskey",
+                color = WiskeyTextPrimary,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
+            )
+            Text(
+                text = "Developer: MD Hamee Ali",
+                color = WiskeyTextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
+            )
+
+            WiskeyFeatureBullet("Google Gemini Rambler", "Native in-process natural speech dictation.")
+            WiskeyFeatureBullet("PixelBoard Foundation", "Complete keyboard engine with glide typing & clipboard.")
+            WiskeyFeatureBullet("100% Silent Interaction", "All audio feedback permanently muted.")
+            WiskeyFeatureBullet("Terminal Safety", "Safe bracketed paste and no auto-enter for coding shells.")
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Upstream: PixelBoard (Akshay Kadam) & Google Gboard.",
+                color = WiskeyTextTertiary,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Button(
+                onClick = onAccept,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WiskeyTextPrimary)
+            ) {
+                Text(
+                    text = "Accept & Continue",
+                    color = WiskeyBlack,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -424,7 +662,37 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
 }
 
 @Composable
+fun WiskeyFeatureBullet(title: String, desc: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(WiskeyTextPrimary)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(text = title, color = WiskeyTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = desc, color = WiskeyTextSecondary, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
 fun WisDashboardScreen(
+    isOverlayGranted: Boolean,
+    isAccessibilityGranted: Boolean,
+    isBatteryOptimized: Boolean,
+    allWisPermissionsGranted: Boolean,
+    onRequestOverlay: () -> Unit,
+    onRequestAccessibility: () -> Unit,
+    onRequestBattery: () -> Unit,
     isBubbleEnabled: Boolean,
     onToggleBubble: (Boolean) -> Unit,
     bubbleShape: String,
@@ -453,7 +721,6 @@ fun WisDashboardScreen(
     onToggleBracketedPaste: (Boolean) -> Unit
 ) {
     val scrollState = rememberScrollState()
-    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -461,7 +728,6 @@ fun WisDashboardScreen(
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        // App Title
         Text(
             text = "Wiskey",
             color = WiskeyTextPrimary,
@@ -470,12 +736,46 @@ fun WisDashboardScreen(
             letterSpacing = (-0.5).sp
         )
         Text(
-            text = "Voice Control",
+            text = "Voice Controller",
             color = WiskeyTextSecondary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Normal,
             modifier = Modifier.padding(bottom = 20.dp)
         )
+
+        // 3-Step Sequential Setup Gate
+        WiskeyCard {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Setup Gate",
+                    color = WiskeyTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                WiskeyGateRow(
+                    step = "1",
+                    title = "Display over other apps",
+                    isGranted = isOverlayGranted,
+                    onRequest = onRequestOverlay
+                )
+                WiskeyGateRow(
+                    step = "2",
+                    title = "Accessibility focus",
+                    isGranted = isAccessibilityGranted,
+                    onRequest = onRequestAccessibility
+                )
+                WiskeyGateRow(
+                    step = "3",
+                    title = "Battery optimization",
+                    isGranted = isBatteryOptimized,
+                    onRequest = onRequestBattery
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Master Controller Card
         WiskeyCard {
@@ -488,7 +788,7 @@ fun WisDashboardScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Floating Voice Controller",
+                        text = "Floating Bubble",
                         color = WiskeyTextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
@@ -503,6 +803,7 @@ fun WisDashboardScreen(
                 Switch(
                     checked = isBubbleEnabled,
                     onCheckedChange = onToggleBubble,
+                    enabled = allWisPermissionsGranted,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = WiskeyBlack,
                         checkedTrackColor = WiskeyTextPrimary,
@@ -555,7 +856,6 @@ fun WisDashboardScreen(
                         .border(1.5.dp, WiskeyBorderStrong, previewShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Achromatic Mic Icon
                     Box(
                         modifier = Modifier
                             .width(6.dp)
@@ -569,18 +869,17 @@ fun WisDashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Bubble Customization Card
+        // Appearance
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Bubble Appearance",
+                    text = "Appearance",
                     color = WiskeyTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
 
-                // Shape Selection Chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -609,13 +908,9 @@ fun WisDashboardScreen(
                     }
                 }
 
-                // Size Slider
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(text = "Size", color = WiskeyTextSecondary, fontSize = 13.sp)
-                    Text(text = "${bubbleSize.toInt()} dp", color = WiskeyTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(text = "${bubbleSize.toInt()} dp", color = WiskeyTextPrimary, fontSize = 13.sp)
                 }
                 Slider(
                     value = bubbleSize,
@@ -630,13 +925,9 @@ fun WisDashboardScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Opacity Slider
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(text = "Opacity", color = WiskeyTextSecondary, fontSize = 13.sp)
-                    Text(text = "${(bubbleOpacity * 100).toInt()}%", color = WiskeyTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(text = "${(bubbleOpacity * 100).toInt()}%", color = WiskeyTextPrimary, fontSize = 13.sp)
                 }
                 Slider(
                     value = bubbleOpacity,
@@ -651,17 +942,8 @@ fun WisDashboardScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Idle Shrink & Edge Snap
-                WiskeySwitchRow(
-                    title = "Shrink when idle",
-                    checked = isIdleShrink,
-                    onCheckedChange = onToggleIdleShrink
-                )
-                WiskeySwitchRow(
-                    title = "Magnetic edge snap",
-                    checked = isEdgeSnap,
-                    onCheckedChange = onToggleEdgeSnap
-                )
+                WiskeySwitchRow("Shrink when idle", isIdleShrink, onToggleIdleShrink)
+                WiskeySwitchRow("Magnetic edge snap", isEdgeSnap, onToggleEdgeSnap)
             }
         }
 
@@ -693,7 +975,6 @@ fun WisDashboardScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Hue Slider
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(text = "Hue", color = WiskeyTextSecondary, fontSize = 13.sp)
                     Text(text = "${bubbleHue.toInt()}°", color = WiskeyTextPrimary, fontSize = 13.sp)
@@ -702,14 +983,9 @@ fun WisDashboardScreen(
                     value = bubbleHue,
                     onValueChange = { onHsvChange(it, bubbleSat, bubbleVal) },
                     valueRange = 0f..360f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = WiskeyTextPrimary,
-                        activeTrackColor = WiskeyTextPrimary,
-                        inactiveTrackColor = WiskeySurface3
-                    )
+                    colors = SliderDefaults.colors(thumbColor = WiskeyTextPrimary, activeTrackColor = WiskeyTextPrimary, inactiveTrackColor = WiskeySurface3)
                 )
 
-                // Saturation Slider
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(text = "Saturation", color = WiskeyTextSecondary, fontSize = 13.sp)
                     Text(text = "${(bubbleSat * 100).toInt()}%", color = WiskeyTextPrimary, fontSize = 13.sp)
@@ -718,62 +994,25 @@ fun WisDashboardScreen(
                     value = bubbleSat,
                     onValueChange = { onHsvChange(bubbleHue, it, bubbleVal) },
                     valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = WiskeyTextPrimary,
-                        activeTrackColor = WiskeyTextPrimary,
-                        inactiveTrackColor = WiskeySurface3
-                    )
+                    colors = SliderDefaults.colors(thumbColor = WiskeyTextPrimary, activeTrackColor = WiskeyTextPrimary, inactiveTrackColor = WiskeySurface3)
                 )
 
-                // Brightness / Value Slider
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(text = "Value (Brightness)", color = WiskeyTextSecondary, fontSize = 13.sp)
+                    Text(text = "Brightness", color = WiskeyTextSecondary, fontSize = 13.sp)
                     Text(text = "${(bubbleVal * 100).toInt()}%", color = WiskeyTextPrimary, fontSize = 13.sp)
                 }
                 Slider(
                     value = bubbleVal,
                     onValueChange = { onHsvChange(bubbleHue, bubbleSat, it) },
                     valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = WiskeyTextPrimary,
-                        activeTrackColor = WiskeyTextPrimary,
-                        inactiveTrackColor = WiskeySurface3
-                    )
+                    colors = SliderDefaults.colors(thumbColor = WiskeyTextPrimary, activeTrackColor = WiskeyTextPrimary, inactiveTrackColor = WiskeySurface3)
                 )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Curated Monochrome & Accent Swatches
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        Triple(0f, 0f, 0f),      // Pure OLED Black
-                        Triple(0f, 0f, 0.12f),   // Dark Surface
-                        Triple(0f, 0f, 0.25f),   // Slate
-                        Triple(0f, 0f, 0.65f),   // Neutral Grey
-                        Triple(0f, 0f, 1.0f),    // Monochrome White
-                        Triple(210f, 0.8f, 0.9f) // Subtle Accent
-                    ).forEach { (h, s, v) ->
-                        val swatchColor = if (v == 0f) WiskeyBlack else Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s, v)))
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(swatchColor)
-                                .border(1.dp, WiskeyBorderStrong, RoundedCornerShape(6.dp))
-                                .clickable { onHsvChange(h, s, v) }
-                        )
-                    }
-                }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Interaction & Silent Guarantee Card
+        // Gestures & 100% Silent Guarantee
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -784,7 +1023,6 @@ fun WisDashboardScreen(
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
 
-                // Gesture Mode
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -813,7 +1051,6 @@ fun WisDashboardScreen(
                     }
                 }
 
-                // 100% Silent Operation Guarantee Banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -824,13 +1061,13 @@ fun WisDashboardScreen(
                 ) {
                     Column {
                         Text(
-                            text = "100% Silent Operation",
+                            text = "100% Silent Interaction",
                             color = WiskeyTextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Audio clicks, alert chimes, and interaction sounds are permanently disabled for all Bubble actions.",
+                            text = "Audio clicks and sound effects are permanently disabled.",
                             color = WiskeyTextSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(top = 2.dp)
@@ -840,89 +1077,13 @@ fun WisDashboardScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Tactile Haptics
-                WiskeySwitchRow(
-                    title = "Haptic feedback",
-                    checked = isHapticEnabled,
-                    onCheckedChange = onToggleHaptics
-                )
-
-                if (isHapticEnabled) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("Subtle", "Crisp", "Firm").forEach { intensity ->
-                            val isSelected = hapticIntensity == intensity
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isSelected) WiskeySurface3 else WiskeySurface2)
-                                    .border(1.dp, if (isSelected) WiskeyTextPrimary else WiskeyBorderSubtle, RoundedCornerShape(6.dp))
-                                    .clickable { onHapticIntensityChange(intensity) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = intensity,
-                                    color = if (isSelected) WiskeyTextPrimary else WiskeyTextSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-                }
+                WiskeySwitchRow("Haptic feedback", isHapticEnabled, onToggleHaptics)
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Backend Voice Intelligence Card
-        WiskeyCard {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Speech Intelligence",
-                    color = WiskeyTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-                Text(
-                    text = "Engine: Google Gemini Rambler",
-                    color = WiskeyTextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "Runtime: PixelBoard / Gboard In-Process Bridge",
-                    color = WiskeyTextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(WiskeyTextPrimary)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Rambler Bridge Armed & Connected",
-                        color = WiskeyTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Terminal Compatibility & Safety Card
+        // Terminal Compatibility Card
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -933,34 +1094,14 @@ fun WisDashboardScreen(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
 
-                WiskeySwitchRow(
-                    title = "No Auto-Enter Safety",
-                    checked = isTerminalSafeMode,
-                    onCheckedChange = onToggleTerminalSafe
-                )
-                Text(
-                    text = "Never automatically executes commands. Strips trailing newlines to prevent accidental shell execution.",
-                    color = WiskeyTextTertiary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-
-                WiskeySwitchRow(
-                    title = "Multiline Bracketed Paste",
-                    checked = isBracketedPaste,
-                    onCheckedChange = onToggleBracketedPaste
-                )
-                Text(
-                    text = "Wraps multiline blocks with terminal bracketed paste sequences (\\e[200~...\\e[201~).",
-                    color = WiskeyTextTertiary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
+                WiskeySwitchRow("No Auto-Enter Safety", isTerminalSafeMode, onToggleTerminalSafe)
+                WiskeySwitchRow("Multiline Bracketed Paste", isBracketedPaste, onToggleBracketedPaste)
 
                 Text(
-                    text = "Supported targets: Termux, Ubuntu PRoot, AndroidIDE, OpenCode TUI, Neovim, tmux.",
+                    text = "Supported: Termux, Ubuntu PRoot, AndroidIDE, Neovim, tmux.",
                     color = WiskeyTextSecondary,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
         }
@@ -970,9 +1111,90 @@ fun WisDashboardScreen(
 }
 
 @Composable
+fun WiskeyGateRow(
+    step: String,
+    title: String,
+    isGranted: Boolean,
+    onRequest: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (isGranted) WiskeyTextPrimary else WiskeySurface3),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = step,
+                    color = if (isGranted) WiskeyBlack else WiskeyTextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(text = title, color = WiskeyTextPrimary, fontSize = 13.sp)
+        }
+
+        if (isGranted) {
+            Text(
+                text = "Granted",
+                color = WiskeyTextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(WiskeySurface3)
+                    .border(1.dp, WiskeyBorderSubtle, RoundedCornerShape(6.dp))
+                    .clickable { onRequest() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Grant",
+                    color = WiskeyTextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun KeyDashboardScreen(
+    isKeyEnabled: Boolean,
+    isKeySelected: Boolean,
+    onEnableKey: () -> Unit,
+    onSelectKey: () -> Unit,
     selectedTheme: String,
     onSelectTheme: (String) -> Unit,
+    charHue: Float,
+    charSat: Float,
+    charVal: Float,
+    onCharHsvChange: (Float, Float, Float) -> Unit,
+    enterHue: Float,
+    enterSat: Float,
+    enterVal: Float,
+    onEnterHsvChange: (Float, Float, Float) -> Unit,
+    isCtrlLatched: Boolean,
+    isAltLatched: Boolean,
+    isWinLatched: Boolean,
+    isCapsLatched: Boolean,
+    onToggleCtrl: () -> Unit,
+    onToggleAlt: () -> Unit,
+    onToggleWin: () -> Unit,
+    onToggleCaps: () -> Unit,
+    onResetModifiers: () -> Unit,
     numberRow: Boolean,
     onToggleNumberRow: (Boolean) -> Unit,
     numberRowPasswords: Boolean,
@@ -1015,7 +1237,6 @@ fun KeyDashboardScreen(
     onSelectClipboardRetention: (String) -> Unit
 ) {
     val scrollState = rememberScrollState()
-    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -1023,7 +1244,6 @@ fun KeyDashboardScreen(
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        // App Title
         Text(
             text = "Wiskey",
             color = WiskeyTextPrimary,
@@ -1039,18 +1259,122 @@ fun KeyDashboardScreen(
             modifier = Modifier.padding(bottom = 20.dp)
         )
 
-        // Themes & Appearance Card
+        // Keyboard Activation Card
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Themes & Appearance",
+                    text = "Keyboard Activation",
+                    color = WiskeyTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = when {
+                        !isKeyEnabled -> "Disabled in system settings"
+                        !isKeySelected -> "Enabled (Not default keyboard)"
+                        else -> "Active default keyboard"
+                    },
+                    color = if (isKeySelected) WiskeyTextPrimary else WiskeyTextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(WiskeySurface2)
+                            .border(1.dp, WiskeyBorderSubtle, RoundedCornerShape(8.dp))
+                            .clickable { onEnableKey() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Enable in Settings",
+                            color = WiskeyTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(WiskeyTextPrimary)
+                            .clickable { onSelectKey() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Select Keyboard",
+                            color = WiskeyBlack,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Physical Keyboard Shortcut Strip (For Tablets & Hardware Keyboards)
+        WiskeyCard {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Physical Keyboard Strip",
+                        color = WiskeyTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Reset",
+                        color = WiskeyTextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clickable { onResetModifiers() }
+                            .padding(4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WiskeyModifierKey("Ctrl", isCtrlLatched, onToggleCtrl)
+                    WiskeyModifierKey("Alt", isAltLatched, onToggleAlt)
+                    WiskeyModifierKey("Win", isWinLatched, onToggleWin)
+                    WiskeyModifierKey("Caps", isCapsLatched, onToggleCaps)
+                    WiskeyModifierKey("Space", false, {})
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Themes & Appearance Card (Exactly 5 Named Choices)
+        WiskeyCard {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "OLED Themes",
                     color = WiskeyTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
 
-                val themes = listOf("Dark OLED", "Default Black", "Black & White", "Solid Black")
+                val themes = listOf("Black", "Default Black", "White", "Black-White", "OLED Black")
                 themes.forEach { theme ->
                     val isSelected = selectedTheme == theme
                     Row(
@@ -1084,6 +1408,45 @@ fun KeyDashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // Keyboard Color Studio (Character & Enter Key Colors)
+        WiskeyCard {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Keyboard Color Studio",
+                    color = WiskeyTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Character Legend Color", color = WiskeyTextSecondary, fontSize = 13.sp)
+                    Text(text = "Reset", color = WiskeyTextSecondary, fontSize = 12.sp, modifier = Modifier.clickable { onCharHsvChange(0f, 0f, 1f) })
+                }
+                Slider(
+                    value = charVal,
+                    onValueChange = { onCharHsvChange(charHue, charSat, it) },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(thumbColor = WiskeyTextPrimary, activeTrackColor = WiskeyTextPrimary, inactiveTrackColor = WiskeySurface3)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Enter Key Color", color = WiskeyTextSecondary, fontSize = 13.sp)
+                    Text(text = "Reset", color = WiskeyTextSecondary, fontSize = 12.sp, modifier = Modifier.clickable { onEnterHsvChange(0f, 0f, 0.12f) })
+                }
+                Slider(
+                    value = enterVal,
+                    onValueChange = { onEnterHsvChange(enterHue, enterSat, it) },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(thumbColor = WiskeyTextPrimary, activeTrackColor = WiskeyTextPrimary, inactiveTrackColor = WiskeySurface3)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // Preferences Card
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -1110,7 +1473,7 @@ fun KeyDashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Corrections & Suggestions Card
+        // Text Correction Card
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -1163,7 +1526,7 @@ fun KeyDashboardScreen(
 
                 WiskeySwitchRow("Use voice typing", voiceTyping, onToggleVoiceTyping)
                 Text(
-                    text = "Backend: Google Gemini Rambler (PixelBoard Runtime)",
+                    text = "Backend: Google Gemini Rambler",
                     color = WiskeyTextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 4.dp)
@@ -1234,19 +1597,35 @@ fun KeyDashboardScreen(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 2.dp)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Open Source Licenses & Privacy Policy",
-                    color = WiskeyTextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable {
-                        Toast.makeText(context, "Wiskey — All upstream licenses and notices preserved.", Toast.LENGTH_SHORT).show()
-                    }
-                )
             }
         }
 
         Spacer(modifier = Modifier.height(30.dp))
+    }
+}
+
+@Composable
+fun RowScope.WiskeyModifierKey(
+    label: String,
+    isLatched: Boolean,
+    onToggle: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isLatched) WiskeyTextPrimary else WiskeySurface2)
+            .border(1.dp, if (isLatched) WiskeyTextPrimary else WiskeyBorderSubtle, RoundedCornerShape(8.dp))
+            .clickable { onToggle() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (isLatched) WiskeyBlack else WiskeyTextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (isLatched) FontWeight.Bold else FontWeight.Normal
+        )
     }
 }
 
