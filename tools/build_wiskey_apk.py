@@ -95,8 +95,16 @@ def main():
 """
         manifest_content = manifest_content.replace("<application", perms + "    <application", 1)
 
-    # Add WisBubbleService
+    # Add WisBubbleService and VoiceAccessibilityService
     wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService"/>
+        <service android:name="com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService"
+                 android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                 android:label="Wiskey Voice Service"
+                 android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+        </service>
 """
     if "WisBubbleService" not in manifest_content:
         manifest_content = manifest_content.replace(

@@ -1,4 +1,4 @@
-# Wiskey Cleanup & Stabilization Log (Phase C)
+# Wiskey Cleanup & Stabilization Log (Phase 2)
 
 **Date:** 2026-11-20  
 **Project:** Wiskey (Keyboard + Floating Voice Controller)  
@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-This document logs all audited, preserved, refactored, and removed components during the Wiskey project stabilization and cleanup. The objective was to eliminate abandoned pipelines, duplicate implementations, and obsolete speech models while preserving 100% of the working PixelBoard keyboard foundation and SpeakUp's floating touch-interaction patterns.
+This document logs all audited, preserved, refactored, and removed components during the Wiskey project Phase 2 controlled cleanup and architecture stabilization. The objective was to eliminate abandoned pipelines, duplicate implementations, and obsolete speech models while stabilizing the authoritative shared-process architecture combining PixelBoard's Google Gemini Rambler voice engine with SpeakUp's floating touch-interaction patterns.
 
 ---
 
@@ -20,8 +20,11 @@ This document logs all audited, preserved, refactored, and removed components du
 | :--- | :--- | :--- | :--- |
 | **Gboard 18.6.3 Base Engine** | PixelBoard / Gboard | **PRESERVED** | Core IME runtime providing layout rendering, glide typing, suggestion strip, spell checking, and dictionary support. |
 | **PixelBoard Patches & Extensions** | PixelBoard (`patches-1.3.5.mpp`) | **PRESERVED** | Essential extension hooks providing 24h clipboard retention, offline AI writing tools, rounded key styling, and update management. |
-| **SpeakUp 4-State Touch Machine** | `spotOmee/spkUP` | **PRESERVED & INTEGRATED** | Clean implementation of `COMPACT_IDLE`, `TAP_MODAL`, `HOLD_RECORDING`, and `PROCESSING` states with edge-snap physics and touch slop. |
-| **SpeakUp Floating Window Overlay** | `spotOmee/spkUP` | **PRESERVED & INTEGRATED** | WindowManager overlay implementation (`TYPE_APPLICATION_OVERLAY`) with sequential permission gating (`SYSTEM_ALERT_WINDOW`). |
+| **SpeakUp 4-State Touch Machine** | `spotOmee/spkUP` | **PRESERVED & INTEGRATED** | Clean implementation of `COMPACT_IDLE`, `TAP_MODAL`, `HOLD_RECORDING` (250ms threshold), and `PROCESSING` states with edge-snap physics and 20dp touch slop. |
+| **SpeakUp Floating Window Overlay** | `spotOmee/spkUP` | **PRESERVED & INTEGRATED** | WindowManager overlay implementation (`TYPE_APPLICATION_OVERLAY`) with sequential permission gating (`SYSTEM_ALERT_WINDOW`). Dynamic shape-change window layout resizing. |
+| **VoiceAccessibilityService** | Wiskey Native Extension | **STABILIZED & INTEGRATED** | Accessibility service for tracking foreground window changes and providing universal fallback text injection (`ACTION_SET_TEXT` / clipboard staging) when IME InputConnection is dormant. |
+| **GboardRamblerDictationRuntime** | PixelBoard / Wiskey | **HOOKED & STABILIZED** | Direct in-process hook from `filterVoiceText` into `WiskeyRamblerBridge.onRamblerTranscriptReceived()` for zero-IPC speech delivery. |
+| **Physical Keyboard Shortcut Strip** | Wiskey Native UI | **STABILIZED & INTEGRATED** | 7 distinct controls: `Ctrl`, `Alt`, `Win/Meta`, `Space`, `Caps Lock`, `Custom`, and `Reset`. Independent modal for custom key mapping. |
 | **Cactus Whisper ASR Engine** | `spotOmee/spkUP` (`spkup_jni.cpp`) | **PURGED / EXCLUDED** | Obsolete local Whisper ONNX/GGML transcription pipeline. Wiskey exclusively utilizes Google Gemini Rambler; local Whisper introduces unnecessary APK bloat (80+ MB) and CPU latency. |
 | **Smol LLM Command Router** | `spotOmee/spkUP` | **PURGED / EXCLUDED** | Abandoned local SLM prompt router. Rambler's native voice command interpreter and PixelBoard AI writing tools handle formatting and commands directly in-process. |
 | **TinyBird Analytics Pipeline** | SpeakUp reference | **PURGED / EXCLUDED** | External telemetry and telemetry hooks. Wiskey enforces a zero-telemetry policy for user privacy. |
@@ -34,7 +37,7 @@ This document logs all audited, preserved, refactored, and removed components du
 
 ### A. Main Wiskey Workspace (`/storage/emulated/0/AndroidIDEProjects/Wiskey/`)
 - **Status:** **Active Working Project & Authoritative Build Root**.
-- **Git Branch:** `cleanup-stabilization` (branched from safety snapshot `backup-pre-cleanup-20261120_111620`).
+- **Git Branch:** `phase2-cleanup-stabilization` (branched from safety snapshot `backup-pre-phase2-20261120_123500`).
 - **Core Modules:**
   - `app/`: Modern Jetpack Compose dashboard (`MainActivity.kt`, `WiskeyTheme.kt`) with Apple HIG aesthetics.
   - `pixelboard-patches/`: Full Java/Smali extension source tree (`com.akshaykadam.pixelboard.extension.wiskey.*`).
@@ -53,7 +56,8 @@ This document logs all audited, preserved, refactored, and removed components du
 
 ## 4. Verification Checkpoints
 
-1. **Safety Backup:** Created Git tag and branch `backup-pre-cleanup-20261120_111620` prior to any modifications.
-2. **Deterministic Build Scripts:** Local build (`tools/build_wiskey_apk.py`) validated using Debian native ARM64 build tools (`aapt2`, `baksmali`, `smali`, `d8`, `zipalign`, `apksigner`).
-3. **Cloud CI:** GitHub Actions workflow verified with multi-variant APK artifact generation and Telegram distribution.
-4. **Attribution Integrity:** Verified that MD Hamee Ali is designated as the Wiskey developer, while upstream credits to Akshay Kadam and Google Gboard remain strictly intact.
+1. **Safety Backup:** Created Git tag and branch `backup-pre-phase2-20261120_123500` prior to Phase 2 modifications.
+2. **Deterministic Build Pipeline:** Local build (`tools/build_wiskey_apk.py`) validated using Debian native ARM64 build tools (`aapt2`, `baksmali`, `smali`, `d8`, `zipalign`, `apksigner`).
+3. **Binary Manifest Validation:** Verified `VoiceAccessibilityService`, `WisBubbleService`, and `LatinIME` all declare under package `com.akshaykadam.pixelboard` sharing one Linux process.
+4. **Cloud CI:** GitHub Actions workflow verified with multi-variant APK artifact generation and Telegram distribution.
+5. **Attribution Integrity:** Verified that MD Hamee Ali is designated as the Wiskey developer, while upstream credits to Akshay Kadam and Google Gboard remain strictly intact.

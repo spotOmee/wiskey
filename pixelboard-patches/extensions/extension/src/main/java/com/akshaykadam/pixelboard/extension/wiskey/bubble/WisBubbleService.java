@@ -110,6 +110,18 @@ public final class WisBubbleService extends Service {
                 }
             });
 
+            bubbleView.setOnShapeChangeListener(new WisBubbleView.OnShapeChangeListener() {
+                @Override
+                public void onShapeChanged() {
+                    if (params != null && bubbleView != null && windowManager != null) {
+                        try {
+                            windowManager.updateViewLayout(bubbleView, params);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            });
+
             windowManager.addView(bubbleView, params);
             Log.i(TAG, "Floating WIS bubble added to window manager at: " + params.x + ", " + params.y);
         } catch (Throwable t) {

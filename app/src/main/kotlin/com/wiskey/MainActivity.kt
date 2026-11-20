@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -105,7 +106,7 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
         mutableStateOf(services.contains(context.packageName))
     }
 
-    val allWisPermissionsGranted = isOverlayGranted && isAccessibilityGranted && isBatteryOptimized
+    val canActivateBubble = isOverlayGranted
 
     // KEY Keyboard Activation States
     var isKeyEnabled by remember { mutableStateOf(false) }
@@ -173,6 +174,9 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
     var isAltLatched by remember { mutableStateOf(false) }
     var isWinLatched by remember { mutableStateOf(false) }
     var isCapsLatched by remember { mutableStateOf(false) }
+    var isSpaceLatched by remember { mutableStateOf(false) }
+    var customShortcut by remember { mutableStateOf("") }
+    var showCustomDialog by remember { mutableStateOf(false) }
 
     fun triggerHaptic() {
         if (isHapticEnabled) {
@@ -267,7 +271,7 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
                         isOverlayGranted = isOverlayGranted,
                         isAccessibilityGranted = isAccessibilityGranted,
                         isBatteryOptimized = isBatteryOptimized,
-                        allWisPermissionsGranted = allWisPermissionsGranted,
+                        canActivateBubble = canActivateBubble,
                         onRequestOverlay = {
                             triggerHaptic()
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -296,8 +300,8 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
                         isBubbleEnabled = isBubbleEnabled,
                         onToggleBubble = { enabled ->
                             triggerHaptic()
-                            if (enabled && !allWisPermissionsGranted) {
-                                Toast.makeText(context, "Complete setup steps 1-3 to activate", Toast.LENGTH_SHORT).show()
+                            if (enabled && !canActivateBubble) {
+                                Toast.makeText(context, "Grant Display over other apps to activate", Toast.LENGTH_SHORT).show()
                             } else {
                                 isBubbleEnabled = enabled
                                 prefs.edit().putBoolean("bubble_enabled", enabled).apply()
@@ -437,15 +441,21 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
                         isAltLatched = isAltLatched,
                         isWinLatched = isWinLatched,
                         isCapsLatched = isCapsLatched,
+                        isSpaceLatched = isSpaceLatched,
+                        customShortcut = customShortcut,
                         onToggleCtrl = { isCtrlLatched = !isCtrlLatched; triggerHaptic() },
                         onToggleAlt = { isAltLatched = !isAltLatched; triggerHaptic() },
                         onToggleWin = { isWinLatched = !isWinLatched; triggerHaptic() },
                         onToggleCaps = { isCapsLatched = !isCapsLatched; triggerHaptic() },
+                        onToggleSpace = { isSpaceLatched = !isSpaceLatched; triggerHaptic() },
+                        onOpenCustomDialog = { showCustomDialog = true; triggerHaptic() },
                         onResetModifiers = {
                             isCtrlLatched = false
                             isAltLatched = false
                             isWinLatched = false
                             isCapsLatched = false
+                            isSpaceLatched = false
+                            customShortcut = ""
                             triggerHaptic()
                         },
                         numberRow = numberRow,
@@ -590,6 +600,18 @@ fun WiskeyMasterDashboard(prefs: SharedPreferences) {
                 }
             )
         }
+
+        if (showCustomDialog) {
+            WiskeyCustomShortcutDialog(
+                currentShortcut = customShortcut,
+                onSelectShortcut = {
+                    customShortcut = it
+                    showCustomDialog = false
+                    triggerHaptic()
+                },
+                onDismiss = { showCustomDialog = false }
+            )
+        }
     }
 }
 
@@ -689,7 +711,7 @@ fun WisDashboardScreen(
     isOverlayGranted: Boolean,
     isAccessibilityGranted: Boolean,
     isBatteryOptimized: Boolean,
-    allWisPermissionsGranted: Boolean,
+    canActivateBubble: Boolean,
     onRequestOverlay: () -> Unit,
     onRequestAccessibility: () -> Unit,
     onRequestBattery: () -> Unit,
@@ -743,11 +765,11 @@ fun WisDashboardScreen(
             modifier = Modifier.padding(bottom = 20.dp)
         )
 
-        // 3-Step Sequential Setup Gate
+        // 3-Step Setup Gate
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Setup Gate",
+                    text = "Setup",
                     color = WiskeyTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -770,7 +792,8 @@ fun WisDashboardScreen(
                     step = "3",
                     title = "Battery optimization",
                     isGranted = isBatteryOptimized,
-                    onRequest = onRequestBattery
+                    onRequest = onRequestBattery,
+                    isRecommendedOnly = true
                 )
             }
         }
@@ -803,7 +826,7 @@ fun WisDashboardScreen(
                 Switch(
                     checked = isBubbleEnabled,
                     onCheckedChange = onToggleBubble,
-                    enabled = allWisPermissionsGranted,
+                    enabled = canActivateBubble,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = WiskeyBlack,
                         checkedTrackColor = WiskeyTextPrimary,
@@ -1051,31 +1074,7 @@ fun WisDashboardScreen(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(WiskeySurface2)
-                        .border(1.dp, WiskeyBorderSubtle, RoundedCornerShape(8.dp))
-                        .padding(12.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = "100% Silent Interaction",
-                            color = WiskeyTextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Audio clicks and sound effects are permanently disabled.",
-                            color = WiskeyTextSecondary,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 WiskeySwitchRow("Haptic feedback", isHapticEnabled, onToggleHaptics)
             }
@@ -1096,13 +1095,6 @@ fun WisDashboardScreen(
 
                 WiskeySwitchRow("No Auto-Enter Safety", isTerminalSafeMode, onToggleTerminalSafe)
                 WiskeySwitchRow("Multiline Bracketed Paste", isBracketedPaste, onToggleBracketedPaste)
-
-                Text(
-                    text = "Supported: Termux, Ubuntu PRoot, AndroidIDE, Neovim, tmux.",
-                    color = WiskeyTextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
             }
         }
 
@@ -1115,7 +1107,8 @@ fun WiskeyGateRow(
     step: String,
     title: String,
     isGranted: Boolean,
-    onRequest: () -> Unit
+    onRequest: () -> Unit,
+    isRecommendedOnly: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -1145,7 +1138,7 @@ fun WiskeyGateRow(
 
         if (isGranted) {
             Text(
-                text = "Granted",
+                text = if (isRecommendedOnly) "Exempt" else "Granted",
                 color = WiskeyTextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1160,7 +1153,7 @@ fun WiskeyGateRow(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "Grant",
+                    text = if (isRecommendedOnly) "Exempt" else "Grant",
                     color = WiskeyTextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
@@ -1190,10 +1183,14 @@ fun KeyDashboardScreen(
     isAltLatched: Boolean,
     isWinLatched: Boolean,
     isCapsLatched: Boolean,
+    isSpaceLatched: Boolean,
+    customShortcut: String,
     onToggleCtrl: () -> Unit,
     onToggleAlt: () -> Unit,
     onToggleWin: () -> Unit,
     onToggleCaps: () -> Unit,
+    onToggleSpace: () -> Unit,
+    onOpenCustomDialog: () -> Unit,
     onResetModifiers: () -> Unit,
     numberRow: Boolean,
     onToggleNumberRow: (Boolean) -> Unit,
@@ -1324,39 +1321,33 @@ fun KeyDashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Physical Keyboard Shortcut Strip (For Tablets & Hardware Keyboards)
+        // Physical Keyboard Shortcut Strip (7 Distinct Items)
         WiskeyCard {
             Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Physical Keyboard Strip",
-                        color = WiskeyTextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Reset",
-                        color = WiskeyTextSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .clickable { onResetModifiers() }
-                            .padding(4.dp)
-                    )
-                }
+                Text(
+                    text = "Physical Keyboard",
+                    color = WiskeyTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WiskeyModifierKey("Ctrl", isCtrlLatched, onToggleCtrl)
                     WiskeyModifierKey("Alt", isAltLatched, onToggleAlt)
-                    WiskeyModifierKey("Win", isWinLatched, onToggleWin)
-                    WiskeyModifierKey("Caps", isCapsLatched, onToggleCaps)
-                    WiskeyModifierKey("Space", false, {})
+                    WiskeyModifierKey("Win/Meta", isWinLatched, onToggleWin)
+                    WiskeyModifierKey("Space", isSpaceLatched, onToggleSpace)
+                    WiskeyModifierKey("Caps Lock", isCapsLatched, onToggleCaps)
+                    WiskeyModifierKey(
+                        if (customShortcut.isEmpty()) "Custom" else "Custom ($customShortcut)",
+                        customShortcut.isNotEmpty(),
+                        onOpenCustomDialog
+                    )
+                    WiskeyModifierKey("Reset", false, onResetModifiers)
                 }
             }
         }
@@ -1605,27 +1596,116 @@ fun KeyDashboardScreen(
 }
 
 @Composable
-fun RowScope.WiskeyModifierKey(
+fun WiskeyModifierKey(
     label: String,
     isLatched: Boolean,
     onToggle: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .weight(1f)
-            .height(36.dp)
+            .height(38.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (isLatched) WiskeyTextPrimary else WiskeySurface2)
             .border(1.dp, if (isLatched) WiskeyTextPrimary else WiskeyBorderSubtle, RoundedCornerShape(8.dp))
-            .clickable { onToggle() },
+            .clickable { onToggle() }
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (isLatched) WiskeyBlack else WiskeyTextSecondary,
             fontSize = 12.sp,
-            fontWeight = if (isLatched) FontWeight.Bold else FontWeight.Normal
+            fontWeight = if (isLatched) FontWeight.Bold else FontWeight.Medium
         )
+    }
+}
+
+@Composable
+fun WiskeyCustomShortcutDialog(
+    currentShortcut: String,
+    onSelectShortcut: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf("Esc", "Tab", "Ctrl+C", "Ctrl+V", "Cmd+Space", "F1", "F5", "F12", "Alt+Tab", "Clear")
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onDismiss() }
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(WiskeySurface1)
+                .border(1.dp, WiskeyBorderStrong, RoundedCornerShape(20.dp))
+                .padding(20.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {},
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Custom Key / Shortcut",
+                color = WiskeyTextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                options.chunked(2).forEach { rowOptions ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowOptions.forEach { opt ->
+                            val isSelected = (opt == currentShortcut) || (opt == "Clear" && currentShortcut.isEmpty())
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) WiskeyTextPrimary else WiskeySurface2)
+                                    .border(1.dp, if (isSelected) WiskeyTextPrimary else WiskeyBorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onSelectShortcut(if (opt == "Clear") "" else opt)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = opt,
+                                    color = if (isSelected) WiskeyBlack else WiskeyTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WiskeySurface3)
+            ) {
+                Text(text = "Close", color = WiskeyTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
