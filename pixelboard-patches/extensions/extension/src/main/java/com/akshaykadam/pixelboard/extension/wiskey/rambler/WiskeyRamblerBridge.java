@@ -50,12 +50,14 @@ public final class WiskeyRamblerBridge {
     private long currentSessionId = 0;
     private boolean isCancelled = false;
     private SessionCallback activeCallback;
+    private final java.util.List<SessionCallback> sessionCallbacks = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private InputConnection activeInputConnection;
     private EditorInfo activeEditorInfo;
     private String activePackageName;
     private String activeClassName;
+    private Context appContext;
 
     private WiskeyRamblerBridge() {
     }
@@ -74,8 +76,21 @@ public final class WiskeyRamblerBridge {
             String className) {
         this.activeInputConnection = inputConnection;
         this.activeEditorInfo = editorInfo;
-        this.activePackageName = packageName;
-        this.activeClassName = className;
+        if (packageName != null) {
+            this.activePackageName = packageName;
+        }
+        if (className != null) {
+            this.activeClassName = className;
+        }
+    }
+
+    public synchronized void updateForegroundApp(String packageName, String className) {
+        if (packageName != null) {
+            this.activePackageName = packageName;
+        }
+        if (className != null) {
+            this.activeClassName = className;
+        }
     }
 
     public synchronized long startTapSession(Context context, SessionCallback callback) {
@@ -87,6 +102,9 @@ public final class WiskeyRamblerBridge {
     }
 
     private long startSessionInternal(Context context, SessionCallback callback, State recordingState) {
+        if (context != null && appContext == null) {
+            appContext = context.getApplicationContext();
+        }
         final long sessionId = SESSION_COUNTER.incrementAndGet();
         this.currentSessionId = sessionId;
         this.isCancelled = false;
@@ -117,7 +135,19 @@ public final class WiskeyRamblerBridge {
         notifyState(State.PROCESSING);
 
         // When Rambler returns the speech transcript:
-        // (In production hooked via GboardRamblerDictationRuntime)
+        // (Hooked via onRamblerTranscriptReceived from GboardRamblerDictationRuntime)
+    }
+
+    public synchronized void onRamblerTranscriptReceived(String transcript) {
+        if (transcript == null || transcript.trim().isEmpty() || isCancelled) {
+            return;
+        }
+        if (currentState == State.PROCESSING ||
+            currentState == State.RECORDING_TAP ||
+            currentState == State.RECORDING_HOLD ||
+            currentState == State.FINALIZING) {
+            injectTranscript(appContext, currentSessionId, transcript);
+        }
     }
 
     public synchronized void cancelSession(Context context, long sessionId) {
@@ -173,6 +203,13 @@ public final class WiskeyRamblerBridge {
                 Log.e(TAG, "Failed to commit text via adapter", t);
                 injected = false;
             }
+        } else {
+            try {
+                injected = com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService.injectFallbackText(transcript);
+            } catch (Throwable t) {
+                Log.e(TAG, "Fallback accessibility injection failed", t);
+                injected = false;
+            }
         }
 
         if (injected) {
@@ -197,6 +234,18 @@ public final class WiskeyRamblerBridge {
         return injected;
     }
 
+    public void registerSessionCallback(SessionCallback callback) {
+        if (callback != null && !sessionCallbacks.contains(callback)) {
+            sessionCallbacks.add(callback);
+        }
+    }
+
+    public void unregisterSessionCallback(SessionCallback callback) {
+        if (callback != null) {
+            sessionCallbacks.remove(callback);
+        }
+    }
+
     public State getCurrentState() {
         return currentState;
     }
@@ -206,15 +255,19 @@ public final class WiskeyRamblerBridge {
     }
 
     private void notifyState(final State state) {
-        if (activeCallback != null) {
-            mainHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    if (activeCallback != null) {
-                        activeCallback.onStateChanged(state);
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (activeCallback != null) {
+                    activeCallback.onStateChanged(state);
+                }
+                for (SessionCallback cb : sessionCallbacks) {
+                    try {
+                        cb.onStateChanged(state);
+                    } catch (Throwable ignored) {
                     }
                 }
-            });
-        }
+            }
+        });
     }
 }

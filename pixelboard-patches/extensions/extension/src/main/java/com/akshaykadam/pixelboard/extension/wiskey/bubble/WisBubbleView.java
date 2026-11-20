@@ -30,6 +30,12 @@ public final class WisBubbleView extends View {
         void onDragEnd();
     }
 
+    public interface OnShapeChangeListener {
+        void onShapeChanged();
+    }
+
+    private static final long HOLD_THRESHOLD_MS = 250;
+
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -37,6 +43,7 @@ public final class WisBubbleView extends View {
     private final RectF bounds = new RectF();
 
     private DragListener dragListener;
+    private OnShapeChangeListener shapeChangeListener;
     private final int touchSlop;
 
     private float initialTouchX;
@@ -50,6 +57,36 @@ public final class WisBubbleView extends View {
     private float pulseScale = 1.0f;
     private ValueAnimator pulseAnimator;
 
+    private final WiskeyRamblerBridge.SessionCallback bridgeCallback = new WiskeyRamblerBridge.SessionCallback() {
+        @Override
+        public void onStateChanged(final WiskeyRamblerBridge.State newState) {
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    if (newState == WiskeyRamblerBridge.State.IDLE ||
+                        newState == WiskeyRamblerBridge.State.COMPLETED ||
+                        newState == WiskeyRamblerBridge.State.CANCELLED ||
+                        newState == WiskeyRamblerBridge.State.FAILED) {
+                        stopPulsing();
+                    } else if (newState == WiskeyRamblerBridge.State.RECORDING_TAP ||
+                               newState == WiskeyRamblerBridge.State.RECORDING_HOLD) {
+                        startPulsing();
+                    }
+                    notifyShapeChanged();
+                }
+            });
+        }
+
+        @Override
+        public void onRmsChanged(float rmsDb) {}
+
+        @Override
+        public void onTranscriptReady(String transcript) {}
+
+        @Override
+        public void onError(String errorReason) {}
+    };
+
     private final Runnable longPressRunnable = new Runnable() {
         @Override
         public void run() {
@@ -57,7 +94,7 @@ public final class WisBubbleView extends View {
                 isHolding = true;
                 WiskeyRamblerBridge.getInstance().startHoldSession(getContext(), null);
                 startPulsing();
-                invalidate();
+                notifyShapeChanged();
             }
         }
     };
@@ -68,12 +105,40 @@ public final class WisBubbleView extends View {
 
     public WisBubbleView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        touchSlop = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 20f, context.getResources().getDisplayMetrics());
+        setSoundEffectsEnabled(false);
         initPaints();
     }
 
     public void setDragListener(DragListener listener) {
         this.dragListener = listener;
+    }
+
+    public void setOnShapeChangeListener(OnShapeChangeListener listener) {
+        this.shapeChangeListener = listener;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        setSoundEffectsEnabled(false);
+        WiskeyRamblerBridge.getInstance().registerSessionCallback(bridgeCallback);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        WiskeyRamblerBridge.getInstance().unregisterSessionCallback(bridgeCallback);
+        stopPulsing();
+        super.onDetachedFromWindow();
+    }
+
+    private void notifyShapeChanged() {
+        requestLayout();
+        invalidate();
+        if (shapeChangeListener != null) {
+            shapeChangeListener.onShapeChanged();
+        }
     }
 
     private void initPaints() {
@@ -185,7 +250,7 @@ public final class WisBubbleView extends View {
 
                 WiskeyRamblerBridge.State st = WiskeyRamblerBridge.getInstance().getCurrentState();
                 if (st == WiskeyRamblerBridge.State.IDLE) {
-                    postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                    postDelayed(longPressRunnable, HOLD_THRESHOLD_MS);
                 }
                 return true;
 
@@ -223,8 +288,7 @@ public final class WisBubbleView extends View {
                     isHolding = false;
                     stopPulsing();
                     WiskeyRamblerBridge.getInstance().finalizeSession(getContext(), 0);
-                    requestLayout();
-                    invalidate();
+                    notifyShapeChanged();
                     return true;
                 }
 
@@ -254,8 +318,7 @@ public final class WisBubbleView extends View {
                 stopPulsing();
             }
         }
-        requestLayout();
-        invalidate();
+        notifyShapeChanged();
     }
 
     private void startPulsing() {

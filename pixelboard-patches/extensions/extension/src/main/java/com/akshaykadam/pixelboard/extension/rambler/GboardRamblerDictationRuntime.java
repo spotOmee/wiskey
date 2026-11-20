@@ -208,6 +208,17 @@ public final class GboardRamblerDictationRuntime {
                         textSpanField.set(span, transcript);
                     }
                 }
+
+                if (!transcript.isEmpty()) {
+                    try {
+                        com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge bridge =
+                                com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge.getInstance();
+                        if (bridge != null) {
+                            bridge.onRamblerTranscriptReceived(transcript);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         } catch (Throwable t) {
             Log.w(TAG, "Failed to filter voice text transcript", t);
