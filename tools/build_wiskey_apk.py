@@ -7,7 +7,11 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-INPUT_APK = "/storage/emulated/0/agy/key/PixelBoard-1.3.5.apk"
+INPUT_APK = os.environ.get("INPUT_APK") or (
+    "/storage/emulated/0/agy/key/PixelBoard-1.3.5.apk"
+    if os.path.exists("/storage/emulated/0/agy/key/PixelBoard-1.3.5.apk")
+    else os.path.join(BASE_DIR, "backups/pixelboard_baseline/PixelBoard-1.3.5.apk")
+)
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 FINAL_APK = os.path.join(OUTPUT_DIR, "Wiskey.apk")
 
@@ -193,11 +197,7 @@ def main():
 
     shutil.copyfile(aligned_apk, FINAL_APK)
     root_apk = os.path.join(BASE_DIR, "Wiskey.apk")
-    debug_apk_dir = os.path.join(BASE_DIR, "app/build/outputs/apk/debug")
-    os.makedirs(debug_apk_dir, exist_ok=True)
     shutil.copyfile(aligned_apk, root_apk)
-    shutil.copyfile(aligned_apk, os.path.join(debug_apk_dir, "Wiskey.apk"))
-    shutil.copyfile(aligned_apk, os.path.join(debug_apk_dir, "app-debug.apk"))
     print(f"\n🎉 Successfully created: {FINAL_APK} ({os.path.getsize(FINAL_APK):,} bytes)")
 
     # Step 6: Verify badging
