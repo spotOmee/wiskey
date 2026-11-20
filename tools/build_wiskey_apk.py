@@ -92,12 +92,30 @@ def main():
     manifest_content = manifest_content.replace('android:label="PixelBoard Settings"', 'android:label="Wiskey Settings"')
     manifest_content = manifest_content.replace('android:label="PixelBoard Spell Checker"', 'android:label="Wiskey Spell Checker"')
 
-    # Add SYSTEM_ALERT_WINDOW and FOREGROUND_SERVICE_SPECIAL_USE if not present
+    # Clean split APK requirements so the output functions as a universal standalone APK
+    import re
+    manifest_content = manifest_content.replace('android:isSplitRequired="true"', 'android:isSplitRequired="false"')
+    manifest_content = manifest_content.replace('android:isolatedSplits="true"', 'android:isolatedSplits="false"')
+    manifest_content = re.sub(r'\s*split="[^"]*"', '', manifest_content)
+    manifest_content = re.sub(r'\s*android:requiredSplitTypes="[^"]*"', '', manifest_content)
+    manifest_content = re.sub(r'\s*android:splitTypes="[^"]*"', '', manifest_content)
+
+    # Inject SDK constraints & permissions if not present
+    sdk_and_perms = []
+    if "<uses-sdk" not in manifest_content:
+        sdk_and_perms.append('    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>')
     if "android.permission.SYSTEM_ALERT_WINDOW" not in manifest_content:
-        perms = """    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-"""
-        manifest_content = manifest_content.replace("<application", perms + "    <application", 1)
+        sdk_and_perms.append('    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>')
+    if "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" not in manifest_content:
+        sdk_and_perms.append('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>')
+    if "android.permission.RECORD_AUDIO" not in manifest_content:
+        sdk_and_perms.append('    <uses-permission android:name="android.permission.RECORD_AUDIO"/>')
+    if "android.permission.POST_NOTIFICATIONS" not in manifest_content:
+        sdk_and_perms.append('    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>')
+
+    if sdk_and_perms:
+        sdk_perms_block = "\n".join(sdk_and_perms) + "\n"
+        manifest_content = manifest_content.replace("<application", sdk_perms_block + "    <application", 1)
 
     # Add WisBubbleService and VoiceAccessibilityService
     wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService"/>
@@ -126,6 +144,8 @@ def main():
         "/usr/lib/android-sdk/build-tools/debian/aapt2", "link",
         "-I", INPUT_APK,
         "-I", ANDROID_JAR,
+        "--min-sdk-version", "29",
+        "--target-sdk-version", "34",
         "--version-code", "176071768",
         "--version-name", "18.6.3.1002251336-release-arm64-v8a",
         "--manifest", modified_manifest_path,
@@ -139,6 +159,22 @@ def main():
     # Step 4: Package intermediate APK
     print("\n--- Step 4: Packaging Intermediate APK ---")
     raw_apk = os.path.join(WORK_DIR, "raw_wiskey.apk")
+
+    icon_res_map = {
+        "res/cuu.webp": "cuu.webp",
+        "res/Tcw.webp": "Tcw.webp",
+        "res/3b_.webp": "3b_.webp",
+        "res/JN5.webp": "JN5.webp",
+        "res/uRn.webp": "uRn.webp",
+        "res/eRH.webp": "eRH.webp",
+        "res/FKo.webp": "FKo.webp",
+        "res/EJy.webp": "EJy.webp",
+        "res/ZCC.webp": "ZCC.webp",
+        "res/aQv.webp": "aQv.webp",
+    }
+    icons_dir = os.path.join(BASE_DIR, "assets/icons/apk_res")
+    updated_icons = 0
+
     with zipfile.ZipFile(INPUT_APK, "r") as zin:
         with zipfile.ZipFile(raw_apk, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
@@ -151,6 +187,16 @@ def main():
                     or item.filename.endswith(".MF")
                 ):
                     continue
+
+                # Replace old launcher icons with Wiskey canonical app_icon.png assets
+                if item.filename in icon_res_map and os.path.exists(icons_dir):
+                    replacement_icon = os.path.join(icons_dir, icon_res_map[item.filename])
+                    if os.path.exists(replacement_icon):
+                        with open(replacement_icon, "rb") as f_icon:
+                            zout.writestr(item, f_icon.read())
+                        updated_icons += 1
+                        continue
+
                 zout.writestr(item, zin.read(item.filename))
 
             # Add updated classes.dex
@@ -160,7 +206,7 @@ def main():
             # Add updated AndroidManifest.xml
             zout.writestr("AndroidManifest.xml", binary_manifest)
 
-    print(f"✅ Intermediate APK created: {os.path.getsize(raw_apk):,} bytes")
+    print(f"✅ Intermediate APK created: {os.path.getsize(raw_apk):,} bytes (injected {updated_icons} Wiskey icons)")
 
     # Step 5: Align and Sign APK
     print("\n--- Step 5: Aligning and Signing APK ---")
@@ -189,6 +235,9 @@ def main():
         "--ks-pass", "pass:pixelboard",
         "--key-pass", "pass:pixelboard",
         "--ks-key-alias", "pixelboard",
+        "--v1-signing-enabled", "true",
+        "--v2-signing-enabled", "true",
+        "--v3-signing-enabled", "true",
         aligned_apk
     ]
     run_cmd(sign_cmd, "Signing APK with apksigner (v1, v2, v3 schemes)")

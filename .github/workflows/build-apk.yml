@@ -45,24 +45,31 @@ jobs:
           echo "$BUILD_TOOLS_DIR" >> $GITHUB_PATH
           mkdir -p output output/debug-wrapper backups/pixelboard_baseline
 
-      - name: Obtain Production Wiskey Artifact
+      - name: Build Production Wiskey APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "Fetching verified baseline and Wiskey artifacts from repository release..."
-          gh release download gboard-baseline -p "PixelBoard-1.3.5.apk" -D backups/pixelboard_baseline/ --clobber || true
-          gh release download gboard-baseline -p "Wiskey.apk" -D output/ --clobber || true
-
-          if [ ! -f "output/Wiskey.apk" ] && [ -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
-            echo "Building Wiskey from source via wiskey-patcher.py..."
-            python3 wiskey-patcher.py run backups/pixelboard_baseline/PixelBoard-1.3.5.apk -o output/Wiskey.apk
+          echo "Ensuring baseline PixelBoard-1.3.5.apk is available..."
+          if [ ! -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
+            gh release download gboard-baseline -p "PixelBoard-1.3.5.apk" -D backups/pixelboard_baseline/ --clobber || true
           fi
+
+          if [ ! -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
+            echo "❌ CRITICAL: Baseline PixelBoard-1.3.5.apk is missing!"
+            exit 1
+          fi
+
+          echo "Generating Wiskey launcher icons from canonical app_icon.png..."
+          python3 tools/generate_wiskey_icons.py
+
+          echo "Building fresh Wiskey production APK from source via wiskey-patcher.py..."
+          python3 wiskey-patcher.py run backups/pixelboard_baseline/PixelBoard-1.3.5.apk -o output/Wiskey.apk
 
           if [ ! -f "output/Wiskey.apk" ]; then
             echo "❌ CRITICAL: output/Wiskey.apk could not be produced!"
             exit 1
           fi
-          echo "Production artifact ready: $(ls -lh output/Wiskey.apk)"
+          echo "Production artifact built: $(ls -lh output/Wiskey.apk)"
 
       - name: Strict Production APK Validation Audit
         run: |

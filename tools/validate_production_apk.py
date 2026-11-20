@@ -138,6 +138,19 @@ def main():
             if not rambler_found:
                 errors.append("No Gemini Rambler signatures found in DEX bytecode!")
 
+            print("\nWiskey Canonical Launcher Icon Check:")
+            OLD_BLUE_HASH = "e3a77d4dec54b7f66f84f85e333177ba26e5037f204b1b15ba7222a8d9366227"
+            if "res/eRH.webp" in namelist:
+                erh_data = zf.read("res/eRH.webp")
+                erh_hash = hashlib.sha256(erh_data).hexdigest()
+                if erh_hash == OLD_BLUE_HASH:
+                    errors.append("APK contains the old baseline PixelBoard/Gboard blue microphone icon! Must be updated to canonical app_icon.png.")
+                    print(f"  • Launcher Icon (res/eRH.webp): ❌ REVERTED TO OLD BLUE ICON ({erh_hash[:16]}...)")
+                else:
+                    print(f"  • Launcher Icon (res/eRH.webp): ✅ UPDATED FROM app_icon.png ({erh_hash[:16]}...)")
+            else:
+                errors.append("Launcher icon layer res/eRH.webp missing from archive!")
+
     except Exception as e:
         errors.append(f"Archive inspection failed: {e}")
 
@@ -148,13 +161,37 @@ def main():
         if res_aapt.returncode == 0:
             stdout = res_aapt.stdout
             print("\nAAPT Manifest Badging:")
+            has_sdk_min = False
+            has_sdk_target = False
             for line in stdout.splitlines():
                 if line.startswith("package:"):
                     print(f"  • {line}")
                     if "com.akshaykadam.pixelboard" not in line and "com.google.android.inputmethod.latin" not in line:
                         errors.append(f"Unexpected package name in badging: {line}")
+                elif line.startswith("sdkVersion:"):
+                    print(f"  • {line}")
+                    has_sdk_min = True
+                elif line.startswith("targetSdkVersion:"):
+                    print(f"  • {line}")
+                    has_sdk_target = True
+                    target_sdk_str = line.split("'")[1] if "'" in line else line.split(":")[1].strip()
+                    try:
+                        target_sdk_int = int(target_sdk_str)
+                        if target_sdk_int < 23:
+                            errors.append(
+                                f"targetSdkVersion is {target_sdk_int} < 23! Android 14+ will reject installation with INSTALL_FAILED_DEPRECATED_SDK_VERSION ('App not compatible')."
+                            )
+                    except ValueError:
+                        pass
                 elif "application-label:" in line:
                     print(f"  • {line}")
+                elif "application-icon-" in line:
+                    print(f"  • {line}")
+
+            if not has_sdk_min:
+                errors.append("Missing sdkVersion in manifest badging! Android will default to minSdkVersion=1.")
+            if not has_sdk_target:
+                errors.append("Missing targetSdkVersion in manifest badging! Android defaults to targetSdkVersion=1, violating Android 15 MIN_INSTALLABLE_TARGET_SDK >= 23.")
         else:
             print(f"  ⚠️  aapt dump badging returned non-zero ({res_aapt.returncode})")
 

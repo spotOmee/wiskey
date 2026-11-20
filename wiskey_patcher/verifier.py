@@ -78,7 +78,7 @@ class Verifier:
         sha1 = sha1_file(apk_path)
 
         # 1. apksigner verify
-        cmd_sign_ver = [self.apksigner_bin, "verify", "--verbose", "--print-certs", apk_path]
+        cmd_sign_ver = [self.apksigner_bin, "verify", "--min-sdk-version", "21", "--verbose", "--print-certs", apk_path]
         res_sign = run_command(cmd_sign_ver)
         sign_out = res_sign.stdout + res_sign.stderr
 

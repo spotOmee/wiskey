@@ -77,20 +77,22 @@ class Builder:
         manifest_content = re.sub(r'\s*android:requiredSplitTypes="[^"]*"', '', manifest_content)
         manifest_content = re.sub(r'\s*android:splitTypes="[^"]*"', '', manifest_content)
 
-        # 3. Inject Permissions
-        perms_to_add = []
+        # 3. Inject SDK Constraints and Permissions
+        sdk_and_perms = []
+        if "<uses-sdk" not in manifest_content:
+            sdk_and_perms.append('    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>')
         if "android.permission.SYSTEM_ALERT_WINDOW" not in manifest_content:
-            perms_to_add.append('    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>')
+            sdk_and_perms.append('    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>')
         if "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" not in manifest_content:
-            perms_to_add.append('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>')
+            sdk_and_perms.append('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>')
         if "android.permission.RECORD_AUDIO" not in manifest_content:
-            perms_to_add.append('    <uses-permission android:name="android.permission.RECORD_AUDIO"/>')
+            sdk_and_perms.append('    <uses-permission android:name="android.permission.RECORD_AUDIO"/>')
         if "android.permission.POST_NOTIFICATIONS" not in manifest_content:
-            perms_to_add.append('    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>')
+            sdk_and_perms.append('    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>')
 
-        if perms_to_add:
-            perms_block = "\n".join(perms_to_add) + "\n"
-            manifest_content = manifest_content.replace("<application", perms_block + "    <application", 1)
+        if sdk_and_perms:
+            sdk_perms_block = "\n".join(sdk_and_perms) + "\n"
+            manifest_content = manifest_content.replace("<application", sdk_perms_block + "    <application", 1)
 
         # 4. Inject WisBubbleService and VoiceAccessibilityService
         wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService"/>
@@ -127,6 +129,8 @@ class Builder:
             self.aapt2_bin, "link",
             "-I", base_apk,
             "-I", self.android_jar,
+            "--min-sdk-version", "29",
+            "--target-sdk-version", "34",
             "--version-code", "176071768",
             "--version-name", "18.6.3.1002251336-release-arm64-v8a",
             "--manifest", modified_manifest_path,
@@ -160,6 +164,24 @@ class Builder:
         print_info(f"Packaging APK from base {os.path.basename(base_apk)}...")
         skipped_sigs = 0
         total_entries = 0
+        updated_icons = 0
+
+        # Wiskey launcher icon mapping for Gboard/PixelBoard adaptive icon layers
+        icon_res_map = {
+            "res/cuu.webp": "cuu.webp",  # mdpi bg
+            "res/Tcw.webp": "Tcw.webp",  # hdpi bg
+            "res/3b_.webp": "3b_.webp",  # xhdpi bg
+            "res/JN5.webp": "JN5.webp",  # xhdpi bg
+            "res/uRn.webp": "uRn.webp",  # xxxhdpi bg
+            "res/eRH.webp": "eRH.webp",  # mdpi fg
+            "res/FKo.webp": "FKo.webp",  # hdpi fg
+            "res/EJy.webp": "EJy.webp",  # xhdpi fg
+            "res/ZCC.webp": "ZCC.webp",  # xxhdpi fg
+            "res/aQv.webp": "aQv.webp",  # xxxhdpi fg
+        }
+        icons_dir = os.path.join(os.path.dirname(__file__), "assets/icons/apk_res")
+        if not os.path.exists(icons_dir):
+            icons_dir = os.path.join(self.workspace_root, "assets/icons/apk_res")
 
         with zipfile.ZipFile(base_apk, "r") as zin:
             with zipfile.ZipFile(output_raw_apk, "w", compression=zipfile.ZIP_DEFLATED) as zout:
@@ -176,6 +198,15 @@ class Builder:
                         skipped_sigs += 1
                         continue
 
+                    # Replace old launcher icons with Wiskey canonical app_icon.png assets
+                    if item.filename in icon_res_map and os.path.exists(icons_dir):
+                        replacement_icon = os.path.join(icons_dir, icon_res_map[item.filename])
+                        if os.path.exists(replacement_icon):
+                            with open(replacement_icon, "rb") as f_icon:
+                                zout.writestr(item, f_icon.read())
+                            updated_icons += 1
+                            continue
+
                     # Copy original entry preserving compression and attributes
                     zout.writestr(item, zin.read(item.filename))
 
@@ -188,5 +219,5 @@ class Builder:
 
         out_size = os.path.getsize(output_raw_apk)
         print_success(f"Intermediate APK assembled: {output_raw_apk} ({out_size:,} bytes)")
-        print_info(f"Processed {total_entries} archive entries (stripped {skipped_sigs} stale signature files)")
+        print_info(f"Processed {total_entries} archive entries (stripped {skipped_sigs} signatures, injected {updated_icons} Wiskey icons)")
         return output_raw_apk
