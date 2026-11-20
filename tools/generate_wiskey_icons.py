@@ -11,7 +11,12 @@ Generates all Android launcher icon density assets from canonical assets/app_ico
 
 import os
 import sys
-from PIL import Image
+
+try:
+    from PIL import Image
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SOURCE_ICON = os.path.join(BASE_DIR, "assets/app_icon.png")
@@ -57,7 +62,26 @@ BASE_FG_MAP = {
 BG_COLOR_RGB = (30, 33, 38)  # #1E2126 dark charcoal
 
 def generate_icons():
+    apk_res_dir = os.path.join(OUT_ICONS_DIR, "apk_res")
+    required_apk_icons = [
+        "cuu.webp", "Tcw.webp", "3b_.webp", "JN5.webp", "uRn.webp",
+        "eRH.webp", "FKo.webp", "EJy.webp", "ZCC.webp", "aQv.webp"
+    ]
+    all_present = os.path.exists(apk_res_dir) and all(
+        os.path.exists(os.path.join(apk_res_dir, f)) for f in required_apk_icons
+    )
+
+    if not HAS_PIL:
+        if all_present:
+            print("ℹ️  Pillow (PIL) not installed in environment, but all 10 canonical icon assets are already pre-generated in assets/icons/. Reusing existing assets.")
+            return
+        else:
+            raise ImportError("Pillow (PIL) is required to generate icon assets from assets/app_icon.png. Please install via: pip install pillow")
+
     if not os.path.exists(SOURCE_ICON):
+        if all_present:
+            print("ℹ️  Source icon not present, but all pre-generated icons exist. Reusing.")
+            return
         raise FileNotFoundError(f"Source icon not found at {SOURCE_ICON}")
 
     print(f"Loading source icon: {SOURCE_ICON}")
