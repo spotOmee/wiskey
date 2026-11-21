@@ -89,15 +89,36 @@ jobs:
 
       - name: Install Patcher Dependencies (smali, baksmali, apktool, r8)
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y smali baksmali apktool
-          mkdir -p /tmp/tools
-          if [ ! -f "/tmp/tools/r8.jar" ]; then
-            curl -sSL -o /tmp/tools/r8.jar https://storage.googleapis.com/r8-releases/raw/r8.jar || true
-          fi
+          sudo mkdir -p /usr/local/share/smali /usr/local/share/apktool /tmp/tools
+
+          echo "Downloading smali and baksmali..."
+          sudo curl -sSL -o /usr/local/share/smali/smali.jar https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar
+          sudo curl -sSL -o /usr/local/share/smali/baksmali.jar https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar
+
+          sudo tee /usr/local/bin/smali > /dev/null << 'EOF'
+#!/bin/bash
+exec java -jar /usr/local/share/smali/smali.jar "$@"
+EOF
+          sudo tee /usr/local/bin/baksmali > /dev/null << 'EOF'
+#!/bin/bash
+exec java -jar /usr/local/share/smali/baksmali.jar "$@"
+EOF
+          sudo chmod +x /usr/local/bin/smali /usr/local/bin/baksmali
+
+          echo "Downloading apktool..."
+          sudo curl -sSL -o /usr/local/share/apktool/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
+          sudo tee /usr/local/bin/apktool > /dev/null << 'EOF'
+#!/bin/bash
+exec java -jar /usr/local/share/apktool/apktool.jar "$@"
+EOF
+          sudo chmod +x /usr/local/bin/apktool
+
+          echo "Downloading r8.jar..."
+          curl -sSL -o /tmp/tools/r8.jar https://storage.googleapis.com/r8-releases/raw/r8.jar || true
           if [ -f "/tmp/tools/r8.jar" ]; then
             echo "R8_JAR=/tmp/tools/r8.jar" >> $GITHUB_ENV
           fi
+
           PLATFORM_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$PLATFORM_JAR" ]; then
             echo "ANDROID_JAR=$PLATFORM_JAR" >> $GITHUB_ENV
