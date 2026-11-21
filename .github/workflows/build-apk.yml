@@ -116,15 +116,16 @@ jobs:
 
           if [ -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
             python3 tools/generate_wiskey_icons.py || true
-            python3 wiskey-patcher.py run backups/pixelboard_baseline/PixelBoard-1.3.5.apk -o output/Wiskey.apk || true
+            python3 wiskey-patcher.py run backups/pixelboard_baseline/PixelBoard-1.3.5.apk -o output/Wiskey.apk
           fi
 
       - name: Production APK Validation
         run: |
           if [ -f "output/Wiskey.apk" ]; then
             python3 tools/validate_production_apk.py output/Wiskey.apk
-          elif [ -f "output/debug-wrapper/app-debug.apk" ]; then
-            echo "Wiskey debug UI preview compiled successfully."
+          else
+            echo "❌ FATAL: Production artifact output/Wiskey.apk was not produced!"
+            exit 1
           fi
 
       - name: Upload Production Wiskey APK
@@ -134,7 +135,7 @@ jobs:
           name: Wiskey-Production-APK
           path: output/Wiskey.apk
           retention-days: 14
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Upload Debug Preview APK
         if: hashFiles('output/debug-wrapper/app-debug.apk') != ''
@@ -147,17 +148,12 @@ jobs:
 
       - name: Create GitHub Release
         id: release
-        if: success() && (hashFiles('output/Wiskey.apk') != '' || hashFiles('output/debug-wrapper/app-debug.apk') != '')
+        if: success() && hashFiles('output/Wiskey.apk') != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.0-rc2"
-          TARGET_FILE=""
-          if [ -f "output/Wiskey.apk" ]; then
-            TARGET_FILE="output/Wiskey.apk"
-          else
-            TARGET_FILE="output/debug-wrapper/app-debug.apk"
-          fi
+          TARGET_FILE="output/Wiskey.apk"
 
           gh release create "$TAG" "$TARGET_FILE" \
             --title "Wiskey Production Release Candidate 2" \
@@ -172,19 +168,15 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          TARGET_APK=""
           if [ -f "output/Wiskey.apk" ]; then
-            TARGET_APK="output/Wiskey.apk"
-          elif [ -f "output/debug-wrapper/app-debug.apk" ]; then
-            TARGET_APK="output/debug-wrapper/app-debug.apk"
-          fi
-
-          if [ -n "$TARGET_APK" ]; then
             python3 tools/deliver_telegram.py \
-              --apk "$TARGET_APK" \
+              --apk "output/Wiskey.apk" \
               --release-url "${{ steps.release.outputs.release_url }}" \
               --repo "${{ github.repository }}" \
               --run-id "${{ github.run_id }}"
+          else
+            echo "❌ Fatal: output/Wiskey.apk missing; refusing to deliver to Telegram!"
+            exit 1
           fi
 
       - name: Notify Telegram on Failure

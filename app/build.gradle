@@ -10,7 +10,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'com.wiskey'
+        applicationId 'com.mdhameeali.wiskey'
         minSdk 21
         targetSdk 34
         versionCode 1

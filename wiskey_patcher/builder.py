@@ -120,13 +120,25 @@ class Builder:
                 # Fallback: append inside application tag
                 manifest_content = manifest_content.replace("</application>", wis_service_tag + "    </application>", 1)
 
+        # 5. Side-by-Side Coexistence: Migrate component authorities, permissions, and metadata
+        # to com.mdhameeali.wiskey so Wiskey installs alongside PixelBoard without signature or provider collisions.
+        for old_pkg in ("com.akshaykadam.pixelboard", "com.google.android.inputmethod.latin"):
+            manifest_content = manifest_content.replace(f"{old_pkg}.permission.", "com.mdhameeali.wiskey.permission.")
+            manifest_content = manifest_content.replace(f"{old_pkg}.pixelbundle.RECEIVER", "com.mdhameeali.wiskey.pixelbundle.RECEIVER")
+            manifest_content = manifest_content.replace(f"{old_pkg}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "com.mdhameeali.wiskey.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+            manifest_content = manifest_content.replace(f'android:authorities="{old_pkg}', 'android:authorities="com.mdhameeali.wiskey')
+            manifest_content = manifest_content.replace(f"deeplink.{old_pkg}", "deeplink.com.mdhameeali.wiskey")
+            manifest_content = manifest_content.replace(f"com.google.android.gms.phenotype.registration.binarypb:{old_pkg}", "com.google.android.gms.phenotype.registration.binarypb:com.mdhameeali.wiskey")
+            manifest_content = manifest_content.replace(f"com.google.android.gms.phenotype.registration.xml:{old_pkg}", "com.google.android.gms.phenotype.registration.xml:com.mdhameeali.wiskey")
+
         modified_manifest_path = os.path.join(work_dir, "AndroidManifest.xml")
         with open(modified_manifest_path, "w", encoding="utf-8") as f:
             f.write(manifest_content)
 
         print_success("Injected SYSTEM_ALERT_WINDOW, WisBubbleService, and VoiceAccessibilityService")
+        print_success("Migrated authorities and custom permissions to com.mdhameeali.wiskey (side-by-side mode)")
 
-        # 5. Compile binary manifest with aapt2 link
+        # 6. Compile binary manifest with aapt2 link using --rename-manifest-package
         manifest_apk = os.path.join(work_dir, "manifest_out.apk")
         aapt2_cmd = [
             self.aapt2_bin, "link",
@@ -136,6 +148,7 @@ class Builder:
             "--target-sdk-version", "34",
             "--version-code", "176071768",
             "--version-name", "18.6.3.1002251336-release-arm64-v8a",
+            "--rename-manifest-package", "com.mdhameeali.wiskey",
             "--manifest", modified_manifest_path,
             "-o", manifest_apk,
         ]

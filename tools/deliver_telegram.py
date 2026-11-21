@@ -147,7 +147,7 @@ def main():
             f"📦 Size: {size_mb:.2f} MB ({file_size:,} bytes)\n"
             f"🔑 SHA-256: {sha256}\n"
             f"🎯 Engine: Google Gboard 18.6.3 + Gemini Rambler\n"
-            f"📱 Package: com.akshaykadam.pixelboard\n"
+            f"📱 Package: com.mdhameeali.wiskey\n"
             f"✨ Features: WisBubbleService, VoiceAccessibilityService, 17 Native Libs"
         )
         print("Uploading single APK under 48 MB limit...")
@@ -161,7 +161,7 @@ def main():
             f"📏 Size: {size_mb:.2f} MB ({file_size:,} bytes)\n"
             f"🔑 SHA-256: {sha256}\n"
             f"🎯 Engine: Google Gboard 18.6.3 + Gemini Rambler\n"
-            f"📱 Package: com.akshaykadam.pixelboard\n"
+            f"📱 Package: com.mdhameeali.wiskey\n"
             f"✨ Features: WisBubbleService, VoiceAccessibilityService, 17 Native Libs\n\n"
             f"⬇️ Direct High-Speed Download (Single File):\n"
             f"{args.release_url}\n\n"

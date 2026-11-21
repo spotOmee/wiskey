@@ -24,7 +24,7 @@ SUPPORTED_GBOARD_BUILDS = {
         "target_sdk": 34,
         "min_sdk": 21,
         "abi": "arm64-v8a",
-        "packages": ["com.android.inputmethod.latin", "com.google.android.inputmethod.latin", "com.akshaykadam.pixelboard"],
+        "packages": ["com.android.inputmethod.latin", "com.google.android.inputmethod.latin", "com.akshaykadam.pixelboard", "com.mdhameeali.wiskey"],
         "required_libs": [
             "lib/arm64-v8a/libdictation_jni.so",
             "lib/arm64-v8a/libintegrated_shared_object.so",

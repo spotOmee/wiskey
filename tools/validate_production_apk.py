@@ -166,7 +166,7 @@ def main():
             for line in stdout.splitlines():
                 if line.startswith("package:"):
                     print(f"  • {line}")
-                    if "com.akshaykadam.pixelboard" not in line and "com.google.android.inputmethod.latin" not in line:
+                    if "com.mdhameeali.wiskey" not in line and "com.akshaykadam.pixelboard" not in line and "com.google.android.inputmethod.latin" not in line:
                         errors.append(f"Unexpected package name in badging: {line}")
                 elif line.startswith("sdkVersion:"):
                     print(f"  • {line}")
