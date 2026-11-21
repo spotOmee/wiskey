@@ -197,8 +197,7 @@ jobs:
 
           gh release create "$TAG" "$TARGET_FILE" \
             --title "Wiskey Production Build #${{ github.run_number }}" \
-            --notes "Wiskey Android Production Build #${{ github.run_number }}. Verified, 4-byte aligned, side-by-side package (com.mdhameeali.wiskey)." \
-            --clobber || true
+            --notes "Wiskey Android Production Build #${{ github.run_number }}. Verified, 4-byte aligned, side-by-side package (com.mdhameeali.wiskey)." || true
 
           echo "release_url=https://github.com/${{ github.repository }}/releases/tag/${TAG}" >> $GITHUB_OUTPUT
 
