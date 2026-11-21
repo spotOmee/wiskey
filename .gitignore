@@ -1,6 +1,6 @@
 *.iml
 .gradle/
-/local.properties
+local.properties
 /.idea/
 .DS_Store
 /build/
@@ -15,4 +15,19 @@ output/
 input/
 __pycache__/
 *.pyc
+
+# Cryptographic & Signing Keys
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.pk8
+id_rsa*
+id_ed25519*
+
+# Environment & Secrets
+.env
+.env.*
+secrets.*
 

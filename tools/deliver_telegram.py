@@ -21,6 +21,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 import json
+import uuid
 from typing import Optional
 
 TELEGRAM_MAX_BYTES = 50331648  # 48 MB safe threshold for single document upload
@@ -46,15 +47,34 @@ def send_telegram_message(token: str, chat_id: str, text: str) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 def send_telegram_document(token: str, chat_id: str, filepath: str, caption: str) -> dict:
-    cmd = [
-        "curl", "-s",
-        "-F", f"chat_id={chat_id}",
-        "-F", f"document=@{filepath}",
-        "-F", f"caption={caption}",
-        f"https://api.telegram.org/bot{token}/sendDocument"
-    ]
-    res = run_cmd(cmd, f"Uploading {os.path.basename(filepath)} to Telegram")
-    return json.loads(res.stdout) if res.stdout else {}
+    boundary = uuid.uuid4().hex
+    filename = os.path.basename(filepath)
+    with open(filepath, "rb") as f:
+        file_bytes = f.read()
+
+    body = bytearray()
+    body.extend(f"--{boundary}\r\n".encode("utf-8"))
+    body.extend(f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'.encode("utf-8"))
+
+    if caption:
+        body.extend(f"--{boundary}\r\n".encode("utf-8"))
+        body.extend(f'Content-Disposition: form-data; name="caption"\r\n\r\n{caption}\r\n'.encode("utf-8"))
+
+    body.extend(f"--{boundary}\r\n".encode("utf-8"))
+    body.extend(f'Content-Disposition: form-data; name="document"; filename="{filename}"\r\n'.encode("utf-8"))
+    body.extend(b"Content-Type: application/octet-stream\r\n\r\n")
+    body.extend(file_bytes)
+    body.extend(b"\r\n")
+    body.extend(f"--{boundary}--\r\n".encode("utf-8"))
+
+    url = f"https://api.telegram.org/bot{token}/sendDocument"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 def sha256_file(filepath: str) -> str:
     h = hashlib.sha256()

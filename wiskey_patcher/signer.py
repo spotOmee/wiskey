@@ -88,25 +88,17 @@ class Signer:
         a local 2048-bit RSA release key under ~/.wiskey/ or tools/patcher-data/.
         """
         if not keystore_path:
-            # Check default locations
+            # Check environment variable or fallback to user home ~/.wiskey/
             user_home = os.path.expanduser("~")
             default_user_ks = os.path.join(user_home, ".wiskey", "wiskey-user.keystore")
-            project_ks = os.path.join(self.workspace_root, "tools", "patcher-data", "pixelboard.keystore")
-
-            if os.path.exists(project_ks):
-                keystore_path = project_ks
-                key_alias = key_alias or "pixelboard"
-                store_pass = store_pass or "pixelboard"
-                key_pass = key_pass or "pixelboard"
-            else:
-                keystore_path = default_user_ks
-                key_alias = key_alias or "wiskey"
-                store_pass = store_pass or "wiskey"
-                key_pass = key_pass or "wiskey"
+            keystore_path = os.environ.get("WISKEY_KEYSTORE_PATH") or default_user_ks
+            key_alias = key_alias or os.environ.get("WISKEY_KEY_ALIAS") or "wiskey"
+            store_pass = store_pass or os.environ.get("WISKEY_STOREPASS") or "wiskey"
+            key_pass = key_pass or os.environ.get("WISKEY_KEYPASS") or "wiskey"
         else:
-            key_alias = key_alias or "wiskey"
-            store_pass = store_pass or "wiskey"
-            key_pass = key_pass or "wiskey"
+            key_alias = key_alias or os.environ.get("WISKEY_KEY_ALIAS") or "wiskey"
+            store_pass = store_pass or os.environ.get("WISKEY_STOREPASS") or "wiskey"
+            key_pass = key_pass or os.environ.get("WISKEY_KEYPASS") or "wiskey"
 
         keystore_path = os.path.abspath(keystore_path)
         os.makedirs(os.path.dirname(keystore_path), exist_ok=True)

@@ -28,23 +28,10 @@ The patcher pipeline achieves deterministic assembly by standardizing:
 | :--- | :--- | :--- | :--- | :--- |
 | **Input Baseline APK** | `backups/pixelboard_baseline/PixelBoard-1.3.5.apk` | 126,846,758 | `19a7fb358cf5ed40a947eed905943a9b0194b2f4d95d795f598c06d9095c916d` | `8ef6ba181f21db593bf40d3a58e37aa99b45e2fd` |
 | **Production Patched APK** | `output/Wiskey.apk` | 127,351,858 | `508dc9982d29394d16e5590543d606d29dfd1abe86a6f85a4d95de215724a1fa` | `3c7ec831a4dc8ff56cf688f1598bebc0825fca59` |
-| **Local Signing Key** | `tools/patcher-data/pixelboard.keystore` | 2,748 | `[SECURED_KEY_SHA256]` | `[SECURED_KEY_SHA1]` |
+| **Local Signing Key** | `~/.wiskey/wiskey-user.keystore` (User Ephemeral) | Variable | `[SECURED_SIGNING_KEY]` | `[SECURED_SIGNING_KEY]` |
+...
 
----
-
-## 3. Cryptographic Signature Schemes Audit
-
-Running `apksigner verify --verbose --print-certs output/Wiskey.apk`:
-
-```text
-Verifies
-Verified using v1 scheme (JAR signing): true
-Verified using v2 scheme (APK Signature Scheme v2): true
-Verified using v3 scheme (APK Signature Scheme v3): true
-Verified using v4 scheme: false
-Number of signers: 1
-
-Signer #1 certificate DN: CN=Wiskey, OU=Wiskey, O=MD Hamee Ali, L=Unknown, ST=Unknown, C=US
+Signer #1 certificate DN: CN=Wiskey, OU=Wiskey, O=Wiskey, L=Unknown, ST=Unknown, C=US
 Signer #1 certificate SHA-256 digest: [SECURED_CERT_SHA256]
 Signer #1 certificate SHA-1 digest: [SECURED_CERT_SHA1]
 Signer #1 key algorithm: RSA (2048-bit)

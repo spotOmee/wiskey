@@ -166,12 +166,15 @@ def sanitize_apk(target_apk, input_apk, keystore_path):
         return
 
     # Run apksigner
+    sign_pass = os.environ.get("WISKEY_STOREPASS", "android")
+    key_pass = os.environ.get("WISKEY_KEYPASS", "android")
+    key_alias = os.environ.get("WISKEY_KEY_ALIAS", "wiskey")
     sign_cmd = [
         apksigner, 'sign',
         '--ks', keystore_path,
-        '--ks-pass', 'pass:pixelboard',
-        '--key-pass', 'pass:pixelboard',
-        '--ks-key-alias', 'pixelboard',
+        '--ks-pass', f'pass:{sign_pass}',
+        '--key-pass', f'pass:{key_pass}',
+        '--ks-key-alias', key_alias,
         aligned_apk
     ]
     res = subprocess.run(sign_cmd, capture_output=True, text=True)

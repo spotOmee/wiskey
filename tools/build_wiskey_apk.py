@@ -15,7 +15,10 @@ INPUT_APK = os.environ.get("INPUT_APK") or (
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 FINAL_APK = os.path.join(OUTPUT_DIR, "Wiskey.apk")
 
-KEYSTORE_PATH = os.path.join(BASE_DIR, "tools/patcher-data/pixelboard.keystore")
+KEYSTORE_PATH = os.environ.get("WISKEY_KEYSTORE_PATH") or os.path.expanduser("~/.wiskey/wiskey-user.keystore")
+KEYSTORE_PASS = os.environ.get("WISKEY_STOREPASS", "android")
+KEY_PASS = os.environ.get("WISKEY_KEYPASS", "android")
+KEY_ALIAS = os.environ.get("WISKEY_KEY_ALIAS", "wiskey")
 ANDROID_JAR = "/home/tools/android.jar"
 R8_JAR = "/home/tools/r8.jar"
 
@@ -216,25 +219,25 @@ def main():
     # Ensure keystore exists
     os.makedirs(os.path.dirname(KEYSTORE_PATH), exist_ok=True)
     if not os.path.exists(KEYSTORE_PATH):
-        print("🔑 Generating release keystore...")
+        print(f"🔑 Generating release keystore at {KEYSTORE_PATH}...")
         subprocess.run([
             "keytool", "-genkeypair",
             "-keystore", KEYSTORE_PATH,
-            "-alias", "pixelboard",
+            "-alias", KEY_ALIAS,
             "-keyalg", "RSA",
             "-keysize", "2048",
             "-validity", "10000",
-            "-storepass", "pixelboard",
-            "-keypass", "pixelboard",
-            "-dname", "CN=Wiskey, OU=Wiskey, O=MD Hamee Ali, L=Unknown, ST=Unknown, C=US"
+            "-storepass", KEYSTORE_PASS,
+            "-keypass", KEY_PASS,
+            "-dname", "CN=Wiskey, OU=Wiskey, O=Wiskey, L=Unknown, ST=Unknown, C=US"
         ], check=True)
 
     sign_cmd = [
         "apksigner", "sign",
         "--ks", KEYSTORE_PATH,
-        "--ks-pass", "pass:pixelboard",
-        "--key-pass", "pass:pixelboard",
-        "--ks-key-alias", "pixelboard",
+        "--ks-pass", f"pass:{KEYSTORE_PASS}",
+        "--key-pass", f"pass:{KEY_PASS}",
+        "--ks-key-alias", KEY_ALIAS,
         "--v1-signing-enabled", "true",
         "--v2-signing-enabled", "true",
         "--v3-signing-enabled", "true",
