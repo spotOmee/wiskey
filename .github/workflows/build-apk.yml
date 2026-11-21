@@ -91,13 +91,17 @@ jobs:
         run: |
           sudo mkdir -p /usr/local/share/smali /usr/local/share/apktool /tmp/tools
 
-          echo "Downloading smali and baksmali..."
-          sudo curl -sSL -o /usr/local/share/smali/smali.jar https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar
-          sudo curl -sSL -o /usr/local/share/smali/baksmali.jar https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar
+          echo "Downloading smali and baksmali standalone JARs..."
+          sudo curl -sSL -f -o /usr/local/share/smali/smali.jar https://bitbucket.org/JesusFreke/smali/downloads/smali-2.5.2.jar
+          sudo curl -sSL -f -o /usr/local/share/smali/baksmali.jar https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar
 
           printf '#!/bin/bash\nexec java -jar /usr/local/share/smali/smali.jar "$@"\n' | sudo tee /usr/local/bin/smali > /dev/null
           printf '#!/bin/bash\nexec java -jar /usr/local/share/smali/baksmali.jar "$@"\n' | sudo tee /usr/local/bin/baksmali > /dev/null
           sudo chmod +x /usr/local/bin/smali /usr/local/bin/baksmali
+
+          echo "Verifying smali and baksmali installation..."
+          smali --version
+          baksmali --version
 
           echo "Downloading apktool..."
           sudo curl -sSL -o /usr/local/share/apktool/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
@@ -188,12 +192,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.0.0-rc2"
+          TAG="v1.0.0-build-${{ github.run_number }}"
           TARGET_FILE="output/Wiskey.apk"
 
           gh release create "$TAG" "$TARGET_FILE" \
-            --title "Wiskey Production Release Candidate 2" \
-            --notes "Wiskey Android Build. Clean, verified, and memory-mapped page-aligned release candidate." \
+            --title "Wiskey Production Build #${{ github.run_number }}" \
+            --notes "Wiskey Android Production Build #${{ github.run_number }}. Verified, 4-byte aligned, side-by-side package (com.mdhameeali.wiskey)." \
             --clobber || true
 
           echo "release_url=https://github.com/${{ github.repository }}/releases/tag/${TAG}" >> $GITHUB_OUTPUT
