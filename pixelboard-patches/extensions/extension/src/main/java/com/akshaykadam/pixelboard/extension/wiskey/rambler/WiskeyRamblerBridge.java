@@ -16,7 +16,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * In-process bridge coordinating the floating WIS bubble with Gemini Rambler natural dictation.
- * Enforces session tokenization, immediate cancellation discard, and safe terminal injection.
+ * Enforces session tokenization, immediate cancellation discard, physical keyboard voice shortcuts,
+ * and safe terminal injection.
+ *
+ * Engine Isolation Guarantee:
+ * WIS exclusively requests and engages Gemini Rambler runtime.
+ * Never modifies or overwrites KEY's saved voice preference (enable_jetson).
  *
  * Author: MD Hamee Ali (Wiskey Developer)
  */
@@ -43,8 +48,16 @@ public final class WiskeyRamblerBridge {
         void onError(String errorReason);
     }
 
+    // Physical Keyboard Action Constants
+    public static final int ACTION_TOGGLE_DICTATION = 1;
+    public static final int ACTION_PTT_DOWN = 2;
+    public static final int ACTION_PTT_UP = 3;
+    public static final int ACTION_SUBMIT = 4;
+    public static final int ACTION_CANCEL = 5;
+
     private static final AtomicLong SESSION_COUNTER = new AtomicLong(1);
     private static volatile WiskeyRamblerBridge instance;
+    private static volatile boolean isWisSessionActive = false;
 
     private State currentState = State.IDLE;
     private long currentSessionId = 0;
@@ -68,6 +81,16 @@ public final class WiskeyRamblerBridge {
             instance = new WiskeyRamblerBridge();
         }
         return instance;
+    }
+
+    public static boolean isWisSessionActive() {
+        return isWisSessionActive;
+    }
+
+    public synchronized void warmup(Context context) {
+        if (context != null && appContext == null) {
+            appContext = context.getApplicationContext();
+        }
     }
 
     public synchronized void setEditorContext(
@@ -111,7 +134,8 @@ public final class WiskeyRamblerBridge {
         this.isCancelled = false;
         this.activeCallback = callback;
         this.currentState = recordingState;
-        this.sessionTargetPackageName = this.activePackageName;
+        this.sessionTargetPackageName = this.activePackageName != null ? this.activePackageName : "";
+        isWisSessionActive = true;
 
         if (recordingState == State.RECORDING_HOLD) {
             WiskeyHapticFeedback.impactMedium(context);
@@ -125,8 +149,12 @@ public final class WiskeyRamblerBridge {
     }
 
     public synchronized void finalizeSession(final Context context, final long sessionId) {
-        if (sessionId != currentSessionId || isCancelled) {
-            Log.w(TAG, "Ignoring finalize for inactive or cancelled session: " + sessionId);
+        if (sessionId != currentSessionId && sessionId != 0) {
+            Log.w(TAG, "Ignoring finalize for inactive session: " + sessionId);
+            return;
+        }
+        if (isCancelled) {
+            Log.w(TAG, "Ignoring finalize for cancelled session: " + currentSessionId);
             return;
         }
 
@@ -135,9 +163,6 @@ public final class WiskeyRamblerBridge {
 
         currentState = State.PROCESSING;
         notifyState(State.PROCESSING);
-
-        // When Rambler returns the speech transcript:
-        // (Hooked via onRamblerOutput from GboardRamblerDictationRuntime)
     }
 
     public synchronized void onRamblerTranscriptReceived(String transcript) {
@@ -170,6 +195,7 @@ public final class WiskeyRamblerBridge {
             Log.i(TAG, "Rambler native command executed: intent=" + intent + " transcript=" + transcript);
             WiskeyHapticFeedback.confirmation(appContext);
             currentState = State.COMPLETED;
+            isWisSessionActive = false;
             notifyState(State.COMPLETED);
 
             mainHandler.postDelayed(new Runnable() {
@@ -188,6 +214,10 @@ public final class WiskeyRamblerBridge {
         String textToInject = (spanText != null && !spanText.isEmpty()) ? spanText : transcript;
         if (textToInject != null && !textToInject.trim().isEmpty()) {
             injectTranscript(appContext, currentSessionId, textToInject);
+        } else {
+            currentState = State.IDLE;
+            isWisSessionActive = false;
+            notifyState(State.IDLE);
         }
     }
 
@@ -196,10 +226,11 @@ public final class WiskeyRamblerBridge {
             return;
         }
         isCancelled = true;
+        isWisSessionActive = false;
         currentState = State.CANCELLED;
         WiskeyHapticFeedback.rejection(context);
         notifyState(State.CANCELLED);
-        Log.i(TAG, "Rambler session cancelled: " + sessionId);
+        Log.i(TAG, "Rambler session cancelled: " + currentSessionId);
 
         mainHandler.postDelayed(new Runnable() {
             @Override
@@ -215,12 +246,13 @@ public final class WiskeyRamblerBridge {
     }
 
     /**
-     * Injects the finalized transcript into the active InputConnection.
+     * Injects the finalized transcript into the active InputConnection or fallback accessibility.
      * Evaluates terminal safety and strips trailing newlines.
      */
     public synchronized boolean injectTranscript(Context context, long sessionId, String transcript) {
         if (sessionId != currentSessionId || isCancelled) {
             Log.w(TAG, "Discarded late transcript injection for cancelled session: " + sessionId);
+            isWisSessionActive = false;
             return false;
         }
 
@@ -232,7 +264,7 @@ public final class WiskeyRamblerBridge {
         currentState = State.INJECTING;
         notifyState(State.INJECTING);
 
-        boolean isTerminalMode = WiskeyThemeManager.isTerminalSafeMode(context);
+        boolean isTerminalMode = WiskeyThemeManager.isTerminalSafeMode(context != null ? context : appContext);
         ITerminalAdapter adapter = WiskeyTerminalAdapterRegistry.resolve(
                 activePackageName, activeClassName, activeEditorInfo);
 
@@ -253,8 +285,10 @@ public final class WiskeyRamblerBridge {
             }
         }
 
+        isWisSessionActive = false;
+
         if (injected) {
-            WiskeyHapticFeedback.confirmation(context);
+            WiskeyHapticFeedback.confirmation(context != null ? context : appContext);
             currentState = State.COMPLETED;
             notifyState(State.COMPLETED);
         } else {
@@ -273,6 +307,49 @@ public final class WiskeyRamblerBridge {
         }, 200);
 
         return injected;
+    }
+
+    /**
+     * Handles hardware keyboard shortcut voice actions for tablet users.
+     * Zero touchscreen interaction required during normal dictation.
+     */
+    public synchronized void onPhysicalKeyAction(Context context, int action) {
+        Context ctx = context != null ? context : appContext;
+        Log.i(TAG, "Physical keyboard action received: " + action + " in state " + currentState);
+
+        switch (action) {
+            case ACTION_TOGGLE_DICTATION:
+                if (currentState == State.IDLE) {
+                    startTapSession(ctx, null);
+                } else if (currentState == State.RECORDING_TAP || currentState == State.RECORDING_HOLD) {
+                    finalizeSession(ctx, currentSessionId);
+                }
+                break;
+
+            case ACTION_PTT_DOWN:
+                if (currentState == State.IDLE) {
+                    startHoldSession(ctx, null);
+                }
+                break;
+
+            case ACTION_PTT_UP:
+                if (currentState == State.RECORDING_HOLD) {
+                    finalizeSession(ctx, currentSessionId);
+                }
+                break;
+
+            case ACTION_SUBMIT:
+                if (currentState == State.RECORDING_TAP || currentState == State.RECORDING_HOLD) {
+                    finalizeSession(ctx, currentSessionId);
+                }
+                break;
+
+            case ACTION_CANCEL:
+                if (currentState != State.IDLE) {
+                    cancelSession(ctx, currentSessionId);
+                }
+                break;
+        }
     }
 
     public void registerSessionCallback(SessionCallback callback) {

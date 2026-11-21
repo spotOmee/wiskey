@@ -6,20 +6,24 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.preference.PreferenceManager;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.WindowManager;
 
+import com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge;
 import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyThemeManager;
 
 /**
  * Foreground overlay service managing the floating WIS bubble.
- * Maintains window parameters, position persistence, and foreground resilience.
+ * Maintains window parameters, position persistence, live preference updates, and foreground resilience.
  *
  * Author: MD Hamee Ali (Wiskey Developer)
  */
@@ -29,16 +33,27 @@ public final class WisBubbleService extends Service {
     private static final String CHANNEL_ID = "wiskey_bubble_channel";
     private static final int NOTIFICATION_ID = 4040;
 
+    public static volatile boolean isRunning = false;
+
     private WindowManager windowManager;
     private WindowManager.LayoutParams params;
     private WisBubbleView bubbleView;
+    private SharedPreferences.OnSharedPreferenceChangeListener prefChangeListener;
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    public static boolean isRunning() {
+        return isRunning;
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        isRunning = true;
         startForegroundServiceNotification();
         initOverlay();
+        registerPreferenceObserver();
+        // Arm Rambler bridge context
+        WiskeyRamblerBridge.getInstance().warmup(this);
     }
 
     private void startForegroundServiceNotification() {
@@ -83,21 +98,38 @@ public final class WisBubbleService extends Service {
                     PixelFormat.TRANSLUCENT);
 
             params.gravity = Gravity.TOP | Gravity.START;
-            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            DisplayMetrics dm = getResources().getDisplayMetrics();
             int defaultSizePx = (int) (WiskeyThemeManager.getBubbleSizeDp(this) * dm.density);
             float defaultX = dm.widthPixels - defaultSizePx - (16 * dm.density);
             float defaultY = dm.heightPixels * 0.45f;
-            params.x = (int) WiskeyThemeManager.getBubblePositionX(this, defaultX);
-            params.y = (int) WiskeyThemeManager.getBubblePositionY(this, defaultY);
+
+            int savedX = (int) WiskeyThemeManager.getBubblePositionX(this, defaultX);
+            int savedY = (int) WiskeyThemeManager.getBubblePositionY(this, defaultY);
+
+            // Clamp initial position within safe display bounds
+            params.x = Math.max(0, Math.min(savedX, dm.widthPixels - defaultSizePx));
+            params.y = Math.max(0, Math.min(savedY, dm.heightPixels - defaultSizePx));
 
             bubbleView = new WisBubbleView(this);
             bubbleView.setDragListener(new WisBubbleView.DragListener() {
                 @Override
                 public void onDrag(float deltaX, float deltaY) {
                     if (params != null && bubbleView != null && windowManager != null) {
-                        params.x += (int) deltaX;
-                        params.y += (int) deltaY;
-                        windowManager.updateViewLayout(bubbleView, params);
+                        DisplayMetrics curDm = getResources().getDisplayMetrics();
+                        int bWidth = bubbleView.getWidth() > 0 ? bubbleView.getWidth() : dp(52);
+                        int bHeight = bubbleView.getHeight() > 0 ? bubbleView.getHeight() : dp(52);
+
+                        int newX = params.x + (int) deltaX;
+                        int newY = params.y + (int) deltaY;
+
+                        // Clamp so bubble never disappears off screen
+                        params.x = Math.max(-bWidth / 4, Math.min(newX, curDm.widthPixels - (bWidth * 3 / 4)));
+                        params.y = Math.max(0, Math.min(newY, curDm.heightPixels - bHeight));
+
+                        try {
+                            windowManager.updateViewLayout(bubbleView, params);
+                        } catch (Throwable ignored) {
+                        }
                     }
                 }
 
@@ -123,10 +155,39 @@ public final class WisBubbleService extends Service {
             });
 
             windowManager.addView(bubbleView, params);
-            Log.i(TAG, "Floating WIS bubble added to window manager at: " + params.x + ", " + params.y);
+            Log.i(TAG, "Floating WIS bubble attached to window manager at: " + params.x + ", " + params.y);
         } catch (Throwable t) {
             Log.e(TAG, "Failed to add floating bubble overlay", t);
         }
+    }
+
+    private void registerPreferenceObserver() {
+        try {
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+            prefChangeListener = (sharedPreferences, key) -> {
+                if (key == null) return;
+                if (key.startsWith("wiskey_bubble_") || key.equals(WiskeyThemeManager.PREF_SHRINK_IDLE)) {
+                    handler.post(() -> {
+                        if (bubbleView != null) {
+                            bubbleView.applyAppearancePreferences();
+                            if (windowManager != null && params != null) {
+                                try {
+                                    windowManager.updateViewLayout(bubbleView, params);
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        }
+                    });
+                }
+            };
+            prefs.registerOnSharedPreferenceChangeListener(prefChangeListener);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to register preference observer", t);
+        }
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density);
     }
 
     @Override
@@ -136,6 +197,14 @@ public final class WisBubbleService extends Service {
 
     @Override
     public void onDestroy() {
+        isRunning = false;
+        if (prefChangeListener != null) {
+            try {
+                PreferenceManager.getDefaultSharedPreferences(this)
+                        .unregisterOnSharedPreferenceChangeListener(prefChangeListener);
+            } catch (Throwable ignored) {
+            }
+        }
         if (windowManager != null && bubbleView != null) {
             try {
                 windowManager.removeView(bubbleView);

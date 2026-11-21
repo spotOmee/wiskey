@@ -10,22 +10,26 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
 
 import com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge;
+import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyThemeManager;
 
 /**
- * Universal accessibility service providing window focus tracking and
- * safe fallback text injection for the Wiskey floating voice controller.
+ * Universal accessibility service providing window focus tracking,
+ * hardware physical keyboard shortcut filtering, and safe fallback text injection
+ * for the Wiskey floating voice controller.
  *
  * <p>Strict Safety Invariants:
  * 1. Active IME InputConnection is always the primary pathway.
  * 2. Never overwrites existing text unintentionally (ACTION_SET_TEXT is only safe for empty nodes).
  * 3. Never pastes into a different or newly focused application.
  * 4. Excludes password and secure fields completely.
- * 5. If safe insertion cannot be guaranteed, retains transcript and stages to clipboard for manual paste.</p>
+ * 5. If safe insertion cannot be guaranteed, retains transcript and stages to clipboard for manual paste.
+ * 6. Physical keyboard voice shortcuts intercept only configured key combinations and pass all unrelated keys unchanged.</p>
  *
  * Author: MD Hamee Ali (Wiskey Developer)
  */
@@ -58,12 +62,107 @@ public final class VoiceAccessibilityService extends AccessibilityService {
             info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS |
                          AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS |
                          AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+
+            if (WiskeyThemeManager.isPhysicalKeyboardEnabled(this)) {
+                info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+            }
+
             info.notificationTimeout = 100;
             setServiceInfo(info);
-            Log.i(TAG, "VoiceAccessibilityService connected and dynamically configured");
+            Log.i(TAG, "VoiceAccessibilityService connected and dynamically configured (keyFiltering=" +
+                    ((info.flags & AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS) != 0) + ")");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to configure AccessibilityServiceInfo", t);
         }
+    }
+
+    public static void refreshKeyFiltering() {
+        VoiceAccessibilityService service = instance;
+        if (service == null) return;
+        try {
+            AccessibilityServiceInfo info = service.getServiceInfo();
+            if (info != null) {
+                if (WiskeyThemeManager.isPhysicalKeyboardEnabled(service)) {
+                    info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+                } else {
+                    info.flags &= ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+                }
+                service.setServiceInfo(info);
+                Log.i(TAG, "VoiceAccessibilityService key filtering refreshed: " +
+                        WiskeyThemeManager.isPhysicalKeyboardEnabled(service));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to refresh AccessibilityServiceInfo flags", t);
+        }
+    }
+
+    public static boolean isKeyFilteringActive() {
+        VoiceAccessibilityService service = instance;
+        if (service == null) return false;
+        try {
+            AccessibilityServiceInfo info = service.getServiceInfo();
+            return info != null && (info.flags & AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS) != 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        if (event == null) return false;
+        if (!WiskeyThemeManager.isPhysicalKeyboardEnabled(this)) {
+            return false; // Pass through all events immediately
+        }
+
+        int keyCode = event.getKeyCode();
+        int action = event.getAction();
+
+        int toggleKey = WiskeyThemeManager.getShortcutToggleKey(this);
+        int pttKey = WiskeyThemeManager.getShortcutPttKey(this);
+        int submitKey = WiskeyThemeManager.getShortcutSubmitKey(this);
+        int cancelKey = WiskeyThemeManager.getShortcutCancelKey(this);
+
+        // Push-to-Talk: Key Down starts; Key Up releases/submits
+        if (keyCode == pttKey) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                WiskeyRamblerBridge.getInstance().onPhysicalKeyAction(this, WiskeyRamblerBridge.ACTION_PTT_DOWN);
+                return true;
+            } else if (action == KeyEvent.ACTION_UP) {
+                WiskeyRamblerBridge.getInstance().onPhysicalKeyAction(this, WiskeyRamblerBridge.ACTION_PTT_UP);
+                return true;
+            }
+        }
+
+        // Only process ACTION_DOWN (non-repeat) for one-shot shortcuts
+        if (action != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0) {
+            return false;
+        }
+
+        // Toggle Dictation: starts if idle, submits if recording
+        if (keyCode == toggleKey) {
+            WiskeyRamblerBridge.getInstance().onPhysicalKeyAction(this, WiskeyRamblerBridge.ACTION_TOGGLE_DICTATION);
+            return true;
+        }
+
+        // Submit / Done: submit active session
+        if (keyCode == submitKey) {
+            WiskeyRamblerBridge.State st = WiskeyRamblerBridge.getInstance().getCurrentState();
+            if (st == WiskeyRamblerBridge.State.RECORDING_TAP || st == WiskeyRamblerBridge.State.RECORDING_HOLD) {
+                WiskeyRamblerBridge.getInstance().onPhysicalKeyAction(this, WiskeyRamblerBridge.ACTION_SUBMIT);
+                return true;
+            }
+        }
+
+        // Cancel: discard active session without text insertion
+        if (keyCode == cancelKey) {
+            if (WiskeyRamblerBridge.getInstance().getCurrentState() != WiskeyRamblerBridge.State.IDLE) {
+                WiskeyRamblerBridge.getInstance().onPhysicalKeyAction(this, WiskeyRamblerBridge.ACTION_CANCEL);
+                return true;
+            }
+        }
+
+        // Pass unrelated hardware key events through completely unchanged
+        return false;
     }
 
     @Override

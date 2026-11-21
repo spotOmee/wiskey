@@ -7,8 +7,8 @@ import android.preference.PreferenceManager;
 
 /**
  * OLED-first theme management and independent color customization for Wiskey.
- * Supports 4 monochrome presets plus 3 independent user color overrides
- * (Character legends, Enter key, and Floating WIS bubble).
+ * Supports 5 monochrome presets plus independent user color overrides
+ * (Character legends, Enter key, and Floating WIS bubble solid/gradient colors).
  *
  * Author: MD Hamee Ali (Wiskey Developer)
  */
@@ -17,7 +17,11 @@ public final class WiskeyThemeManager {
     public static final String PREF_SELECTED_THEME = "wiskey_selected_theme";
     public static final String PREF_CHAR_COLOR = "wiskey_char_color";
     public static final String PREF_ENTER_COLOR = "wiskey_enter_color";
+    public static final String PREF_BUBBLE_ENABLED = "wiskey_bubble_enabled";
     public static final String PREF_BUBBLE_COLOR = "wiskey_bubble_color";
+    public static final String PREF_BUBBLE_GRADIENT_ENABLED = "wiskey_bubble_gradient_enabled";
+    public static final String PREF_BUBBLE_GRADIENT_END_COLOR = "wiskey_bubble_gradient_end_color";
+    public static final String PREF_BUBBLE_GRADIENT_ANGLE = "wiskey_bubble_gradient_angle";
     public static final String PREF_BUBBLE_SIZE_DP = "wiskey_bubble_size_dp";
     public static final String PREF_BUBBLE_OPACITY = "wiskey_bubble_opacity";
     public static final String PREF_SHRINK_IDLE = "wiskey_shrink_idle";
@@ -25,6 +29,13 @@ public final class WiskeyThemeManager {
     public static final String PREF_TERMINAL_SAFE = "wiskey_terminal_safe_mode";
     public static final String PREF_BUBBLE_X = "wiskey_bubble_x";
     public static final String PREF_BUBBLE_Y = "wiskey_bubble_y";
+
+    // Physical Keyboard & Shortcut preferences
+    public static final String PREF_PHYSICAL_KEYBOARD_ENABLED = "wiskey_physical_keyboard_enabled";
+    public static final String PREF_SHORTCUT_TOGGLE_KEY = "wiskey_shortcut_toggle_key";
+    public static final String PREF_SHORTCUT_PTT_KEY = "wiskey_shortcut_ptt_key";
+    public static final String PREF_SHORTCUT_SUBMIT_KEY = "wiskey_shortcut_submit_key";
+    public static final String PREF_SHORTCUT_CANCEL_KEY = "wiskey_shortcut_cancel_key";
 
     // 5 Built-in Wiskey Choices
     public static final String THEME_BLACK = "black";
@@ -53,10 +64,21 @@ public final class WiskeyThemeManager {
     public static final int DEFAULT_CHAR_COLOR = 0xFFFFFFFF;
     public static final int DEFAULT_ENTER_COLOR = 0xFF1F1F1F;
     public static final int DEFAULT_BUBBLE_COLOR = 0xFF141414;
+    public static final boolean DEFAULT_BUBBLE_GRADIENT_ENABLED = false;
+    public static final int DEFAULT_BUBBLE_GRADIENT_END_COLOR = 0xFF2A2A2A;
+    public static final int DEFAULT_BUBBLE_GRADIENT_ANGLE = 90;
     public static final float DEFAULT_BUBBLE_SIZE_DP = 52.0f;
     public static final float DEFAULT_BUBBLE_OPACITY = 0.85f;
     public static final boolean DEFAULT_SHRINK_IDLE = true;
     public static final boolean DEFAULT_TERMINAL_SAFE = true;
+    public static final boolean DEFAULT_HAPTICS = true;
+
+    // Default Physical Keyboard Shortcut Keycodes (Android KeyEvent)
+    public static final boolean DEFAULT_PHYSICAL_KEYBOARD_ENABLED = false;
+    public static final int DEFAULT_SHORTCUT_TOGGLE_KEY = 62; // KEYCODE_SPACE (with Alt)
+    public static final int DEFAULT_SHORTCUT_PTT_KEY = 32;    // KEYCODE_D (with Alt)
+    public static final int DEFAULT_SHORTCUT_SUBMIT_KEY = 66; // KEYCODE_ENTER
+    public static final int DEFAULT_SHORTCUT_CANCEL_KEY = 111; // KEYCODE_ESCAPE
 
     private static SharedPreferences resolvePrefs(Context context) {
         if (context == null) {
@@ -119,6 +141,18 @@ public final class WiskeyThemeManager {
         }
     }
 
+    public static boolean isBubbleEnabled(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null && prefs.getBoolean(PREF_BUBBLE_ENABLED, false);
+    }
+
+    public static void setBubbleEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putBoolean(PREF_BUBBLE_ENABLED, enabled).apply();
+        }
+    }
+
     public static int getBubbleColor(Context context) {
         SharedPreferences prefs = resolvePrefs(context);
         return prefs != null ? prefs.getInt(PREF_BUBBLE_COLOR, DEFAULT_BUBBLE_COLOR) : DEFAULT_BUBBLE_COLOR;
@@ -138,6 +172,42 @@ public final class WiskeyThemeManager {
         }
     }
 
+    public static boolean isBubbleGradientEnabled(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getBoolean(PREF_BUBBLE_GRADIENT_ENABLED, DEFAULT_BUBBLE_GRADIENT_ENABLED) : DEFAULT_BUBBLE_GRADIENT_ENABLED;
+    }
+
+    public static void setBubbleGradientEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putBoolean(PREF_BUBBLE_GRADIENT_ENABLED, enabled).apply();
+        }
+    }
+
+    public static int getBubbleGradientEndColor(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getInt(PREF_BUBBLE_GRADIENT_END_COLOR, DEFAULT_BUBBLE_GRADIENT_END_COLOR) : DEFAULT_BUBBLE_GRADIENT_END_COLOR;
+    }
+
+    public static void setBubbleGradientEndColor(Context context, int color) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putInt(PREF_BUBBLE_GRADIENT_END_COLOR, color).apply();
+        }
+    }
+
+    public static int getBubbleGradientAngle(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getInt(PREF_BUBBLE_GRADIENT_ANGLE, DEFAULT_BUBBLE_GRADIENT_ANGLE) : DEFAULT_BUBBLE_GRADIENT_ANGLE;
+    }
+
+    public static void setBubbleGradientAngle(Context context, int angle) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putInt(PREF_BUBBLE_GRADIENT_ANGLE, angle).apply();
+        }
+    }
+
     public static float getBubbleSizeDp(Context context) {
         SharedPreferences prefs = resolvePrefs(context);
         return prefs != null ? prefs.getFloat(PREF_BUBBLE_SIZE_DP, DEFAULT_BUBBLE_SIZE_DP) : DEFAULT_BUBBLE_SIZE_DP;
@@ -146,7 +216,8 @@ public final class WiskeyThemeManager {
     public static void setBubbleSizeDp(Context context, float sizeDp) {
         SharedPreferences prefs = resolvePrefs(context);
         if (prefs != null) {
-            prefs.edit().putFloat(PREF_BUBBLE_SIZE_DP, sizeDp).apply();
+            float clamped = Math.max(36.0f, Math.min(84.0f, sizeDp));
+            prefs.edit().putFloat(PREF_BUBBLE_SIZE_DP, clamped).apply();
         }
     }
 
@@ -189,6 +260,18 @@ public final class WiskeyThemeManager {
         }
     }
 
+    public static boolean isHapticEnabled(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getBoolean(PREF_HAPTICS, DEFAULT_HAPTICS) : DEFAULT_HAPTICS;
+    }
+
+    public static void setHapticEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putBoolean(PREF_HAPTICS, enabled).apply();
+        }
+    }
+
     public static boolean isTerminalSafeMode(Context context) {
         SharedPreferences prefs = resolvePrefs(context);
         return prefs != null ? prefs.getBoolean(PREF_TERMINAL_SAFE, DEFAULT_TERMINAL_SAFE) : DEFAULT_TERMINAL_SAFE;
@@ -215,6 +298,68 @@ public final class WiskeyThemeManager {
         SharedPreferences prefs = resolvePrefs(context);
         if (prefs != null) {
             prefs.edit().putFloat(PREF_BUBBLE_X, x).putFloat(PREF_BUBBLE_Y, y).apply();
+        }
+    }
+
+    // --- Physical Keyboard & Voice Shortcut Getters/Setters ---
+
+    public static boolean isPhysicalKeyboardEnabled(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getBoolean(PREF_PHYSICAL_KEYBOARD_ENABLED, DEFAULT_PHYSICAL_KEYBOARD_ENABLED) : DEFAULT_PHYSICAL_KEYBOARD_ENABLED;
+    }
+
+    public static void setPhysicalKeyboardEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putBoolean(PREF_PHYSICAL_KEYBOARD_ENABLED, enabled).apply();
+        }
+    }
+
+    public static int getShortcutToggleKey(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getInt(PREF_SHORTCUT_TOGGLE_KEY, DEFAULT_SHORTCUT_TOGGLE_KEY) : DEFAULT_SHORTCUT_TOGGLE_KEY;
+    }
+
+    public static void setShortcutToggleKey(Context context, int keyCode) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putInt(PREF_SHORTCUT_TOGGLE_KEY, keyCode).apply();
+        }
+    }
+
+    public static int getShortcutPttKey(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getInt(PREF_SHORTCUT_PTT_KEY, DEFAULT_SHORTCUT_PTT_KEY) : DEFAULT_SHORTCUT_PTT_KEY;
+    }
+
+    public static void setShortcutPttKey(Context context, int keyCode) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putInt(PREF_SHORTCUT_PTT_KEY, keyCode).apply();
+        }
+    }
+
+    public static int getShortcutSubmitKey(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getInt(PREF_SHORTCUT_SUBMIT_KEY, DEFAULT_SHORTCUT_SUBMIT_KEY) : DEFAULT_SHORTCUT_SUBMIT_KEY;
+    }
+
+    public static void setShortcutSubmitKey(Context context, int keyCode) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putInt(PREF_SHORTCUT_SUBMIT_KEY, keyCode).apply();
+        }
+    }
+
+    public static int getShortcutCancelKey(Context context) {
+        SharedPreferences prefs = resolvePrefs(context);
+        return prefs != null ? prefs.getInt(PREF_SHORTCUT_CANCEL_KEY, DEFAULT_SHORTCUT_CANCEL_KEY) : DEFAULT_SHORTCUT_CANCEL_KEY;
+    }
+
+    public static void setShortcutCancelKey(Context context, int keyCode) {
+        SharedPreferences prefs = resolvePrefs(context);
+        if (prefs != null) {
+            prefs.edit().putInt(PREF_SHORTCUT_CANCEL_KEY, keyCode).apply();
         }
     }
 

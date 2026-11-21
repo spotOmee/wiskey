@@ -7,8 +7,10 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -23,9 +25,11 @@ import com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge;
 import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyThemeManager;
 
 /**
- * Custom floating WIS bubble view.
- * Handles compact idle rendering, expanded recording pill, Done/Cancel buttons,
- * waveform pulsation, and tactile Apple-grade haptics.
+ * Custom floating WIS bubble view with Apple HIG aesthetics.
+ * Handles compact idle rendering, expanded recording pill, waveform animation,
+ * continuous sizing, opacity, solid and gradient appearance, and push-to-talk/tap gestures.
+ *
+ * Guaranteed 100% silent interaction: system sound effects completely disabled.
  *
  * Author: MD Hamee Ali (Wiskey Developer)
  */
@@ -151,6 +155,11 @@ public final class WisBubbleView extends View {
         this.shapeChangeListener = listener;
     }
 
+    public void applyAppearancePreferences() {
+        requestLayout();
+        invalidate();
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -194,7 +203,7 @@ public final class WisBubbleView extends View {
         int height = baseSize;
 
         if (state == WiskeyRamblerBridge.State.RECORDING_TAP || state == WiskeyRamblerBridge.State.RECORDING_HOLD) {
-            width = (int) (baseSize * 2.8f); // Expanded pill
+            width = (int) (baseSize * 2.8f); // Expanded interaction pill
         } else {
             width = baseSize; // Compact circle
         }
@@ -212,10 +221,31 @@ public final class WisBubbleView extends View {
         Context ctx = getContext();
         int bubbleColor = WiskeyThemeManager.getBubbleColor(ctx);
         float opacity = WiskeyThemeManager.getBubbleOpacity(ctx);
+        boolean isGradient = WiskeyThemeManager.isBubbleGradientEnabled(ctx);
         int contrastingColor = WiskeyThemeManager.getContrastingTextColor(bubbleColor);
 
-        bgPaint.setColor(bubbleColor);
+        if (isGradient) {
+            int endColor = WiskeyThemeManager.getBubbleGradientEndColor(ctx);
+            int angle = WiskeyThemeManager.getBubbleGradientAngle(ctx);
+            float x0 = 0, y0 = 0, x1 = 0, y1 = h;
+            if (angle == 0) {
+                x0 = 0; y0 = 0; x1 = w; y1 = 0;
+            } else if (angle == 45) {
+                x0 = 0; y0 = h; x1 = w; y1 = 0;
+            } else if (angle == 90) {
+                x0 = 0; y0 = 0; x1 = 0; y1 = h;
+            } else if (angle == 135) {
+                x0 = 0; y0 = 0; x1 = w; y1 = h;
+            }
+            LinearGradient gradient = new LinearGradient(
+                    x0, y0, x1, y1, bubbleColor, endColor, Shader.TileMode.CLAMP);
+            bgPaint.setShader(gradient);
+        } else {
+            bgPaint.setShader(null);
+            bgPaint.setColor(bubbleColor);
+        }
         bgPaint.setAlpha((int) (opacity * 255));
+
         strokePaint.setColor(contrastingColor == 0xFFFFFFFF ? 0x2AFFFFFF : 0x2A000000);
         iconPaint.setColor(contrastingColor);
 
@@ -234,7 +264,7 @@ public final class WisBubbleView extends View {
 
     private void drawCompactMic(Canvas canvas, float cx, float cy, int color) {
         float r = dp(7);
-        // Mic body
+        // Mic capsule
         canvas.drawRoundRect(cx - r * 0.6f, cy - r * 1.2f, cx + r * 0.6f, cy + r * 0.4f, r * 0.6f, r * 0.6f, iconPaint);
         // Cradle arc
         canvas.drawArc(cx - r * 1.1f, cy - r * 0.6f, cx + r * 1.1f, cy + r * 0.9f, 0, 180, false, iconPaint);
@@ -245,13 +275,13 @@ public final class WisBubbleView extends View {
     private void drawExpandedPill(Canvas canvas, int w, int h, int color) {
         float cy = h / 2.0f;
 
-        // Left button: Cancel 'X'
+        // Left button: Cancel '✕'
         float x1 = dp(24);
         float size = dp(7);
         canvas.drawLine(x1 - size, cy - size, x1 + size, cy + size, iconPaint);
         canvas.drawLine(x1 + size, cy - size, x1 - size, cy + size, iconPaint);
 
-        // Center: Subtle pulsing waveform
+        // Center: Restrained pulsing waveform
         float cx = w / 2.0f;
         float waveW = dp(4) * pulseScale;
         float waveH = dp(14) * pulseScale;
@@ -342,13 +372,17 @@ public final class WisBubbleView extends View {
             bridge.startTapSession(getContext(), null);
             startPulsing();
         } else if (state == WiskeyRamblerBridge.State.RECORDING_TAP) {
-            // Check if left (Cancel X) or right (Done Checkmark) tapped
+            // Check if left (Cancel ✕) or right (Done ✓) tapped
             if (touchX < dp(48)) {
                 // Cancel
                 bridge.cancelSession(getContext(), 0);
                 stopPulsing();
             } else if (touchX > getWidth() - dp(48)) {
                 // Done
+                bridge.finalizeSession(getContext(), 0);
+                stopPulsing();
+            } else {
+                // Tapping center wave also submits/finalizes
                 bridge.finalizeSession(getContext(), 0);
                 stopPulsing();
             }

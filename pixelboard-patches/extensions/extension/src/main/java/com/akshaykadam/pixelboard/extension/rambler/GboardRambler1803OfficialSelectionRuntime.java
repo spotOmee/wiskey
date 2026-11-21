@@ -24,6 +24,9 @@ public final class GboardRambler1803OfficialSelectionRuntime {
     }
 
     public static boolean shouldEnableAgenticDictation() {
+        if (com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge.isWisSessionActive()) {
+            return true;
+        }
         if (isDefaultSelectionSuppressed()) {
             return false;
         }

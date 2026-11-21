@@ -4,18 +4,23 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
+import android.graphics.drawable.shapes.RoundRectShape;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -27,18 +32,22 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService;
 import com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService;
 import com.akshaykadam.pixelboard.extension.wiskey.haptics.WiskeyHapticFeedback;
 import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyHybridColorPickerView;
 import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyThemeManager;
 
 /**
- * Unified WIS | KEY master dashboard coordinator.
+ * Unified WIS | KEY master control dashboard.
+ *
  * Implements Apple HIG standards:
- * - Zero-fluff copy policy: no subtitles, no explanatory headers, no gray description text.
- * - Restrained Apple-grade tactile haptics on detents, switches, and sliders.
- * - Fixed top-center [ WIS | KEY ] segmented selector with smooth swipe navigation.
- * - Live OLED preview and independent color/theme controls.
+ * - Restrained Apple-grade tactile haptics on switches, detents, and sliders.
+ * - Top-center [ WIS | KEY ] segmented selector with smooth navigation.
+ * - Live real-time preview of the floating WIS bubble with continuous sizing, opacity,
+ *   solid or optional gradient appearance.
+ * - Physical keyboard shortcut management and tablet modifier controls.
+ * - Non-destructive coexistence: KEY keyboard settings and voice preferences are 100% preserved.
  *
  * Developer: MD Hamee Ali
  * Foundation: PixelBoard (Akshay Kadam) & Google Gboard
@@ -57,7 +66,24 @@ public final class WiskeyDashboardView extends FrameLayout {
     private FrameLayout keyContainer;
 
     private View bubbleLivePreview;
+    private TextView bubbleStatusLabel;
     private Switch masterBubbleSwitch;
+
+    // Appearance dynamic labels
+    private TextView sizeValueLabel;
+    private TextView opacityValueLabel;
+    private LinearLayout gradientOptionsContainer;
+    private LinearLayout physicalOptionsContainer;
+    private TextView physicalStatusBadge;
+
+    // Latched modifier keys for hardware strip
+    private boolean latchCtrl = false;
+    private boolean latchAlt = false;
+    private boolean latchWin = false;
+    private boolean latchSpace = false;
+    private boolean latchCaps = false;
+    private boolean latchCustom = false;
+    private final TextView[] modifierButtons = new TextView[7];
 
     private int activeTab = 0; // 0 = WIS, 1 = KEY
     private float touchStartX = 0f;
@@ -180,6 +206,7 @@ public final class WiskeyDashboardView extends FrameLayout {
         if (activeTab == 0) {
             wisScrollView.setVisibility(VISIBLE);
             keyContainer.setVisibility(GONE);
+            refreshWisStatus();
         } else {
             wisScrollView.setVisibility(GONE);
             keyContainer.setVisibility(VISIBLE);
@@ -187,7 +214,7 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     // ==========================================
-    // WIS Dashboard (Voice System)
+    // WIS Dashboard (Voice Control Center)
     // ==========================================
 
     private ScrollView buildWisDashboard() {
@@ -207,13 +234,19 @@ public final class WiskeyDashboardView extends FrameLayout {
         // 2. Master Voice Toggle Card
         content.addView(buildWisMasterCard());
 
-        // 3. Bubble Customization Card
+        // 3. System Permissions & Readiness Card
+        content.addView(buildWisPermissionsCard());
+
+        // 4. Live Bubble Appearance Controls (Size, Opacity, Color, Gradient, Shape)
         content.addView(buildWisAppearanceCard());
 
-        // 4. Terminal Protection Card
+        // 5. Physical Keyboard Mode & Voice Shortcuts (Tablet Users)
+        content.addView(buildWisPhysicalKeyboardCard());
+
+        // 6. Terminal Protection Suite
         content.addView(buildWisTerminalCard());
 
-        // 5. Tactile Haptics Card
+        // 7. Tactile Haptics Card
         content.addView(buildWisHapticsCard());
 
         scrollView.addView(content);
@@ -223,12 +256,18 @@ public final class WiskeyDashboardView extends FrameLayout {
     private View buildLivePreviewCard() {
         LinearLayout card = createOledCard();
         card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(20), dp(24), dp(20), dp(24));
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
 
         bubbleLivePreview = new View(activity);
-        updateBubbleLivePreview();
-
         card.addView(bubbleLivePreview);
+
+        bubbleStatusLabel = new TextView(activity);
+        bubbleStatusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        bubbleStatusLabel.setGravity(Gravity.CENTER);
+        bubbleStatusLabel.setPadding(0, dp(12), 0, 0);
+        card.addView(bubbleStatusLabel);
+
+        updateBubbleLivePreview();
         return card;
     }
 
@@ -238,15 +277,39 @@ public final class WiskeyDashboardView extends FrameLayout {
         int sizePx = dp((int) sizeDp);
         int color = WiskeyThemeManager.getBubbleColor(activity);
         float opacity = WiskeyThemeManager.getBubbleOpacity(activity);
+        boolean isGradient = WiskeyThemeManager.isBubbleGradientEnabled(activity);
 
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(color);
-        bg.setStroke(dp(1), WiskeyThemeManager.COLOR_OUTLINE);
 
+        if (isGradient) {
+            int endColor = WiskeyThemeManager.getBubbleGradientEndColor(activity);
+            int angle = WiskeyThemeManager.getBubbleGradientAngle(activity);
+            GradientDrawable.Orientation orientation = GradientDrawable.Orientation.TOP_BOTTOM;
+            if (angle == 0) orientation = GradientDrawable.Orientation.LEFT_RIGHT;
+            else if (angle == 45) orientation = GradientDrawable.Orientation.BL_TR;
+            else if (angle == 90) orientation = GradientDrawable.Orientation.TOP_BOTTOM;
+            else if (angle == 135) orientation = GradientDrawable.Orientation.TL_BR;
+
+            bg = new GradientDrawable(orientation, new int[]{color, endColor});
+            bg.setShape(GradientDrawable.OVAL);
+        } else {
+            bg.setColor(color);
+        }
+
+        bg.setStroke(dp(1), WiskeyThemeManager.COLOR_OUTLINE);
         bubbleLivePreview.setBackground(bg);
         bubbleLivePreview.setAlpha(opacity);
         bubbleLivePreview.setLayoutParams(new LinearLayout.LayoutParams(sizePx, sizePx));
+
+        boolean running = isServiceRunning(WisBubbleService.class);
+        if (running) {
+            bubbleStatusLabel.setText("Active • Overlay Attached to WindowManager");
+            bubbleStatusLabel.setTextColor(0xFF34C759); // Apple Green
+        } else {
+            bubbleStatusLabel.setText("Inactive • Overlay Service Off");
+            bubbleStatusLabel.setTextColor(WiskeyThemeManager.COLOR_TEXT_MUTED);
+        }
     }
 
     private View buildWisMasterCard() {
@@ -259,104 +322,198 @@ public final class WiskeyDashboardView extends FrameLayout {
             if (isChecked) {
                 if (!checkOverlayPermission()) {
                     btn.setChecked(false);
+                    WiskeyThemeManager.setBubbleEnabled(activity, false);
                     return;
                 }
+                WiskeyThemeManager.setBubbleEnabled(activity, true);
                 WiskeyHapticFeedback.confirmation(activity);
                 startWisService();
             } else {
+                WiskeyThemeManager.setBubbleEnabled(activity, false);
                 WiskeyHapticFeedback.rejection(activity);
                 stopWisService();
             }
+            updateBubbleLivePreview();
         });
 
         card.addView(createSettingRow("Floating Bubble", masterBubbleSwitch));
         return card;
     }
 
+    private View buildWisPermissionsCard() {
+        LinearLayout card = createOledCard();
+
+        // Header
+        TextView header = new TextView(activity);
+        header.setText("System Readiness & Permissions");
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        header.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        header.setTextColor(WiskeyThemeManager.COLOR_TEXT_MUTED);
+        header.setPadding(dp(16), dp(14), dp(16), dp(4));
+        card.addView(header);
+
+        // 1. Overlay Permission
+        boolean overlayGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(activity);
+        View overlayRow = createStatusActionRow(
+                "Display Over Other Apps",
+                overlayGranted ? "Granted" : "Required",
+                overlayGranted,
+                () -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        Intent intent = new Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + activity.getPackageName()));
+                        activity.startActivity(intent);
+                    }
+                });
+        card.addView(overlayRow);
+        card.addView(createDivider());
+
+        // 2. Voice Accessibility Service
+        boolean accessGranted = VoiceAccessibilityService.isServiceConnected();
+        View accessRow = createStatusActionRow(
+                "Accessibility Service",
+                accessGranted ? "Connected" : "Required for Fallback & Shortcuts",
+                accessGranted,
+                () -> {
+                    Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                    activity.startActivity(intent);
+                    Toast.makeText(activity, "Enable 'Wiskey Voice Service' in Accessibility settings", Toast.LENGTH_LONG).show();
+                });
+        card.addView(accessRow);
+        card.addView(createDivider());
+
+        // 3. Audio Permission Contextual
+        boolean audioGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        View audioRow = createStatusActionRow(
+                "Microphone Capture",
+                audioGranted ? "Ready" : "Requested on First Dictation",
+                audioGranted,
+                () -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !audioGranted) {
+                        activity.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 101);
+                    }
+                });
+        card.addView(audioRow);
+        card.addView(createDivider());
+
+        // 4. Battery Optimization Exemption (Optional Recommendation)
+        PowerManager pm = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+        boolean batteryIgnored = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                (pm != null && pm.isIgnoringBatteryOptimizations(activity.getPackageName()));
+        View batteryRow = createStatusActionRow(
+                "Battery Optimization Exemption",
+                batteryIgnored ? "Exempted" : "Recommended for Deep Sleep",
+                batteryIgnored,
+                () -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryIgnored) {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            intent.setData(Uri.parse("package:" + activity.getPackageName()));
+                            activity.startActivity(intent);
+                        } catch (Throwable t) {
+                            activity.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        }
+                    }
+                });
+        card.addView(batteryRow);
+
+        return card;
+    }
+
     private View buildWisAppearanceCard() {
         LinearLayout card = createOledCard();
 
-        // Bubble Size Segmented Choice: Compact (44) | Normal (52) | Large (64)
+        // 1. Continuous Bubble Size Control (40dp to 72dp)
         LinearLayout sizeRow = new LinearLayout(activity);
-        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
-        sizeRow.setGravity(Gravity.CENTER_VERTICAL);
+        sizeRow.setOrientation(LinearLayout.VERTICAL);
         sizeRow.setPadding(dp(16), dp(12), dp(16), dp(12));
 
-        TextView sizeLabel = createItemLabel("Size");
-        sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
-
-        LinearLayout sizeSegments = new LinearLayout(activity);
-        sizeSegments.setOrientation(LinearLayout.HORIZONTAL);
-        GradientDrawable segBg = new GradientDrawable();
-        segBg.setCornerRadius(dp(14));
-        segBg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
-        sizeSegments.setBackground(segBg);
-        sizeSegments.setPadding(dp(2), dp(2), dp(2), dp(2));
-
+        LinearLayout sizeHeader = new LinearLayout(activity);
+        sizeHeader.setOrientation(LinearLayout.HORIZONTAL);
+        TextView sizeTitle = createItemLabel("Bubble Size");
+        sizeValueLabel = new TextView(activity);
         float currentSize = WiskeyThemeManager.getBubbleSizeDp(activity);
-        TextView btnCompact = createMiniChoice("Compact", Math.abs(currentSize - 44f) < 2f);
-        TextView btnNormal = createMiniChoice("Normal", Math.abs(currentSize - 52f) < 2f);
-        TextView btnLarge = createMiniChoice("Large", Math.abs(currentSize - 64f) < 2f);
+        sizeValueLabel.setText((int) currentSize + " dp");
+        sizeValueLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        sizeValueLabel.setTextColor(WiskeyThemeManager.COLOR_TEXT_MUTED);
 
-        btnCompact.setOnClickListener(v -> {
-            WiskeyThemeManager.setBubbleSizeDp(activity, 44f);
-            WiskeyHapticFeedback.selectionTick(activity);
-            updateBubbleLivePreview();
-            updateMiniChoices(btnCompact, btnNormal, btnLarge, 0);
-        });
-        btnNormal.setOnClickListener(v -> {
-            WiskeyThemeManager.setBubbleSizeDp(activity, 52f);
-            WiskeyHapticFeedback.selectionTick(activity);
-            updateBubbleLivePreview();
-            updateMiniChoices(btnCompact, btnNormal, btnLarge, 1);
-        });
-        btnLarge.setOnClickListener(v -> {
-            WiskeyThemeManager.setBubbleSizeDp(activity, 64f);
-            WiskeyHapticFeedback.selectionTick(activity);
-            updateBubbleLivePreview();
-            updateMiniChoices(btnCompact, btnNormal, btnLarge, 2);
-        });
+        sizeHeader.addView(sizeTitle, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
+        sizeHeader.addView(sizeValueLabel);
+        sizeRow.addView(sizeHeader);
 
-        sizeSegments.addView(btnCompact);
-        sizeSegments.addView(btnNormal);
-        sizeSegments.addView(btnLarge);
-        sizeRow.addView(sizeSegments);
-        card.addView(sizeRow);
-
-        card.addView(createDivider());
-
-        // Bubble Opacity Slider (30% to 100%)
-        LinearLayout opacityRow = new LinearLayout(activity);
-        opacityRow.setOrientation(LinearLayout.HORIZONTAL);
-        opacityRow.setGravity(Gravity.CENTER_VERTICAL);
-        opacityRow.setPadding(dp(16), dp(12), dp(16), dp(12));
-
-        TextView opacityLabel = createItemLabel("Opacity");
-        opacityRow.addView(opacityLabel, new LinearLayout.LayoutParams(dp(80), LayoutParams.WRAP_CONTENT));
-
-        SeekBar opacityBar = new SeekBar(activity);
-        opacityBar.setMax(70); // 0 to 70 mapped to 30% to 100%
-        float currentOpacity = WiskeyThemeManager.getBubbleOpacity(activity);
-        opacityBar.setProgress((int) ((currentOpacity - 0.30f) * 100f));
-        opacityBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        SeekBar sizeBar = new SeekBar(activity);
+        sizeBar.setMax(32); // 0 to 32 mapped to 40dp to 72dp
+        sizeBar.setProgress((int) (currentSize - 40f));
+        sizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (fromUser) {
-                    float newOpacity = 0.30f + (progress / 100f);
-                    WiskeyThemeManager.setBubbleOpacity(activity, newOpacity);
+                    float newSize = 40f + progress;
+                    WiskeyThemeManager.setBubbleSizeDp(activity, newSize);
+                    sizeValueLabel.setText((int) newSize + " dp");
                     WiskeyHapticFeedback.selectionTick(activity);
                     updateBubbleLivePreview();
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                getParent().requestDisallowInterceptTouchEvent(false);
+            }
         });
-        opacityRow.addView(opacityBar, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
+        sizeRow.addView(sizeBar);
+        card.addView(sizeRow);
+
+        card.addView(createDivider());
+
+        // 2. Continuous Bubble Opacity Slider (25% to 100%)
+        LinearLayout opacityRow = new LinearLayout(activity);
+        opacityRow.setOrientation(LinearLayout.VERTICAL);
+        opacityRow.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        LinearLayout opacityHeader = new LinearLayout(activity);
+        opacityHeader.setOrientation(LinearLayout.HORIZONTAL);
+        TextView opacityTitle = createItemLabel("Opacity");
+        opacityValueLabel = new TextView(activity);
+        float currentOpacity = WiskeyThemeManager.getBubbleOpacity(activity);
+        opacityValueLabel.setText((int) (currentOpacity * 100) + "%");
+        opacityValueLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        opacityValueLabel.setTextColor(WiskeyThemeManager.COLOR_TEXT_MUTED);
+
+        opacityHeader.addView(opacityTitle, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
+        opacityHeader.addView(opacityValueLabel);
+        opacityRow.addView(opacityHeader);
+
+        SeekBar opacityBar = new SeekBar(activity);
+        opacityBar.setMax(75); // 0 to 75 mapped to 25% to 100%
+        opacityBar.setProgress((int) ((currentOpacity - 0.25f) * 100f));
+        opacityBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    float newOpacity = 0.25f + (progress / 100f);
+                    WiskeyThemeManager.setBubbleOpacity(activity, newOpacity);
+                    opacityValueLabel.setText((int) (newOpacity * 100) + "%");
+                    WiskeyHapticFeedback.selectionTick(activity);
+                    updateBubbleLivePreview();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                getParent().requestDisallowInterceptTouchEvent(false);
+            }
+        });
+        opacityRow.addView(opacityBar);
         card.addView(opacityRow);
 
         card.addView(createDivider());
 
-        // Bubble Color Picker
+        // 3. Bubble Solid Color Picker
         View colorRow = createClickableRow("Bubble Color", () -> {
             WiskeyHapticFeedback.impactLight(activity);
             WiskeyHybridColorPickerView.showColorPickerDialog(
@@ -376,7 +533,80 @@ public final class WiskeyDashboardView extends FrameLayout {
 
         card.addView(createDivider());
 
-        // Idle Shrink Switch
+        // 4. Optional Gradient Customization
+        Switch gradientSwitch = new Switch(activity);
+        gradientSwitch.setChecked(WiskeyThemeManager.isBubbleGradientEnabled(activity));
+        gradientSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+            WiskeyThemeManager.setBubbleGradientEnabled(activity, isChecked);
+            WiskeyHapticFeedback.impactLight(activity);
+            gradientOptionsContainer.setVisibility(isChecked ? VISIBLE : GONE);
+            updateBubbleLivePreview();
+        });
+        card.addView(createSettingRow("Gradient Mode", gradientSwitch));
+
+        gradientOptionsContainer = new LinearLayout(activity);
+        gradientOptionsContainer.setOrientation(LinearLayout.VERTICAL);
+        gradientOptionsContainer.setVisibility(gradientSwitch.isChecked() ? VISIBLE : GONE);
+
+        gradientOptionsContainer.addView(createDivider());
+
+        View endColorRow = createClickableRow("Secondary Gradient Color", () -> {
+            WiskeyHapticFeedback.impactLight(activity);
+            WiskeyHybridColorPickerView.showColorPickerDialog(
+                    activity,
+                    "Secondary Gradient Color",
+                    WiskeyThemeManager.getBubbleGradientEndColor(activity),
+                    color -> {
+                        WiskeyThemeManager.setBubbleGradientEndColor(activity, color);
+                        updateBubbleLivePreview();
+                    },
+                    () -> {
+                        WiskeyThemeManager.setBubbleGradientEndColor(activity, 0xFF2A2A2A);
+                        updateBubbleLivePreview();
+                    });
+        });
+        gradientOptionsContainer.addView(endColorRow);
+
+        gradientOptionsContainer.addView(createDivider());
+
+        // Gradient Angle Choice: 0° | 45° | 90° | 135°
+        LinearLayout angleRow = new LinearLayout(activity);
+        angleRow.setOrientation(LinearLayout.HORIZONTAL);
+        angleRow.setGravity(Gravity.CENTER_VERTICAL);
+        angleRow.setPadding(dp(16), dp(10), dp(16), dp(10));
+        angleRow.addView(createItemLabel("Gradient Angle"), new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
+
+        LinearLayout angleSegments = new LinearLayout(activity);
+        angleSegments.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable segBg = new GradientDrawable();
+        segBg.setCornerRadius(dp(14));
+        segBg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
+        angleSegments.setBackground(segBg);
+        angleSegments.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+        int curAngle = WiskeyThemeManager.getBubbleGradientAngle(activity);
+        TextView b0 = createMiniChoice("0°", curAngle == 0);
+        TextView b45 = createMiniChoice("45°", curAngle == 45);
+        TextView b90 = createMiniChoice("90°", curAngle == 90);
+        TextView b135 = createMiniChoice("135°", curAngle == 135);
+
+        b0.setOnClickListener(v -> { WiskeyThemeManager.setBubbleGradientAngle(activity, 0); updateAngleSegments(b0, b45, b90, b135, 0); });
+        b45.setOnClickListener(v -> { WiskeyThemeManager.setBubbleGradientAngle(activity, 45); updateAngleSegments(b0, b45, b90, b135, 1); });
+        b90.setOnClickListener(v -> { WiskeyThemeManager.setBubbleGradientAngle(activity, 90); updateAngleSegments(b0, b45, b90, b135, 2); });
+        b135.setOnClickListener(v -> { WiskeyThemeManager.setBubbleGradientAngle(activity, 135); updateAngleSegments(b0, b45, b90, b135, 3); });
+
+        angleSegments.addView(b0);
+        angleSegments.addView(b45);
+        angleSegments.addView(b90);
+        angleSegments.addView(b135);
+        angleRow.addView(angleSegments);
+        gradientOptionsContainer.addView(angleRow);
+
+        card.addView(gradientOptionsContainer);
+
+        card.addView(createDivider());
+
+        // 5. Idle Shrink Switch (Drag-based shape deformation)
         Switch shrinkSwitch = new Switch(activity);
         shrinkSwitch.setChecked(WiskeyThemeManager.isShrinkWhenIdle(activity));
         shrinkSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
@@ -385,7 +615,218 @@ public final class WiskeyDashboardView extends FrameLayout {
         });
         card.addView(createSettingRow("Idle Shrink", shrinkSwitch));
 
+        card.addView(createDivider());
+
+        // 6. Reset Appearance Row
+        View resetRow = createClickableRow("Reset Bubble Appearance", () -> {
+            WiskeyHapticFeedback.impactMedium(activity);
+            WiskeyThemeManager.resetBubbleColor(activity);
+            WiskeyThemeManager.resetBubbleSize(activity);
+            WiskeyThemeManager.resetBubbleOpacity(activity);
+            WiskeyThemeManager.setBubbleGradientEnabled(activity, false);
+            gradientSwitch.setChecked(false);
+            sizeBar.setProgress((int) (WiskeyThemeManager.DEFAULT_BUBBLE_SIZE_DP - 40f));
+            opacityBar.setProgress((int) ((WiskeyThemeManager.DEFAULT_BUBBLE_OPACITY - 0.25f) * 100f));
+            sizeValueLabel.setText((int) WiskeyThemeManager.DEFAULT_BUBBLE_SIZE_DP + " dp");
+            opacityValueLabel.setText((int) (WiskeyThemeManager.DEFAULT_BUBBLE_OPACITY * 100) + "%");
+            updateBubbleLivePreview();
+            Toast.makeText(activity, "Bubble appearance reset to defaults", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(resetRow);
+
         return card;
+    }
+
+    private void updateAngleSegments(TextView b0, TextView b45, TextView b90, TextView b135, int sel) {
+        applyMiniChoiceStyle(b0, sel == 0);
+        applyMiniChoiceStyle(b45, sel == 1);
+        applyMiniChoiceStyle(b90, sel == 2);
+        applyMiniChoiceStyle(b135, sel == 3);
+        WiskeyHapticFeedback.selectionTick(activity);
+        updateBubbleLivePreview();
+    }
+
+    private View buildWisPhysicalKeyboardCard() {
+        LinearLayout card = createOledCard();
+
+        Switch physicalSwitch = new Switch(activity);
+        physicalSwitch.setChecked(WiskeyThemeManager.isPhysicalKeyboardEnabled(activity));
+        physicalSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+            WiskeyThemeManager.setPhysicalKeyboardEnabled(activity, isChecked);
+            WiskeyHapticFeedback.confirmation(activity);
+            VoiceAccessibilityService.refreshKeyFiltering();
+            physicalOptionsContainer.setVisibility(isChecked ? VISIBLE : GONE);
+            refreshPhysicalStatus();
+        });
+
+        card.addView(createSettingRow("Physical Keyboard Mode", physicalSwitch));
+
+        physicalOptionsContainer = new LinearLayout(activity);
+        physicalOptionsContainer.setOrientation(LinearLayout.VERTICAL);
+        physicalOptionsContainer.setVisibility(physicalSwitch.isChecked() ? VISIBLE : GONE);
+
+        physicalOptionsContainer.addView(createDivider());
+
+        // Status badge
+        LinearLayout statusRow = new LinearLayout(activity);
+        statusRow.setOrientation(LinearLayout.VERTICAL);
+        statusRow.setPadding(dp(16), dp(10), dp(16), dp(10));
+
+        physicalStatusBadge = new TextView(activity);
+        physicalStatusBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        refreshPhysicalStatus();
+        statusRow.addView(physicalStatusBadge);
+        physicalOptionsContainer.addView(statusRow);
+
+        physicalOptionsContainer.addView(createDivider());
+
+        // Configurable Shortcuts
+        View toggleShortcutRow = createClickableRow("Toggle Dictation", () -> showShortcutDialog(
+                "Toggle Dictation Shortcut",
+                WiskeyThemeManager.getShortcutToggleKey(activity),
+                key -> WiskeyThemeManager.setShortcutToggleKey(activity, key)));
+        physicalOptionsContainer.addView(toggleShortcutRow);
+        physicalOptionsContainer.addView(createDivider());
+
+        View pttShortcutRow = createClickableRow("Push-to-Talk (Hold / Release)", () -> showShortcutDialog(
+                "Push-to-Talk Shortcut",
+                WiskeyThemeManager.getShortcutPttKey(activity),
+                key -> WiskeyThemeManager.setShortcutPttKey(activity, key)));
+        physicalOptionsContainer.addView(pttShortcutRow);
+        physicalOptionsContainer.addView(createDivider());
+
+        View submitShortcutRow = createClickableRow("Submit / Done", () -> showShortcutDialog(
+                "Submit / Done Shortcut",
+                WiskeyThemeManager.getShortcutSubmitKey(activity),
+                key -> WiskeyThemeManager.setShortcutSubmitKey(activity, key)));
+        physicalOptionsContainer.addView(submitShortcutRow);
+        physicalOptionsContainer.addView(createDivider());
+
+        View cancelShortcutRow = createClickableRow("Cancel Dictation", () -> showShortcutDialog(
+                "Cancel Dictation Shortcut",
+                WiskeyThemeManager.getShortcutCancelKey(activity),
+                key -> WiskeyThemeManager.setShortcutCancelKey(activity, key)));
+        physicalOptionsContainer.addView(cancelShortcutRow);
+
+        physicalOptionsContainer.addView(createDivider());
+
+        // Hardware Modifier Control Strip (Tablet Users)
+        TextView modHeader = new TextView(activity);
+        modHeader.setText("Hardware Modifier Strip (Tablet Latches)");
+        modHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        modHeader.setTextColor(WiskeyThemeManager.COLOR_TEXT_MUTED);
+        modHeader.setPadding(dp(16), dp(12), dp(16), dp(6));
+        physicalOptionsContainer.addView(modHeader);
+
+        LinearLayout modStrip = new LinearLayout(activity);
+        modStrip.setOrientation(LinearLayout.HORIZONTAL);
+        modStrip.setPadding(dp(16), dp(4), dp(16), dp(14));
+        modStrip.setGravity(Gravity.CENTER);
+
+        String[] labels = {"Ctrl", "Alt", "Win", "Space", "Caps", "Custom", "Reset"};
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView mBtn = createModifierStripButton(labels[i]);
+            modifierButtons[i] = mBtn;
+            mBtn.setOnClickListener(v -> toggleModifierLatch(index));
+            modStrip.addView(mBtn, new LinearLayout.LayoutParams(0, dp(34), 1.0f));
+        }
+        physicalOptionsContainer.addView(modStrip);
+
+        card.addView(physicalOptionsContainer);
+        return card;
+    }
+
+    private void refreshPhysicalStatus() {
+        if (physicalStatusBadge == null) return;
+        boolean keyFiltering = VoiceAccessibilityService.isKeyFilteringActive();
+        if (keyFiltering) {
+            physicalStatusBadge.setText("Hardware Key Filter: Active (Global Shortcut Interception Ready)");
+            physicalStatusBadge.setTextColor(0xFF34C759);
+        } else {
+            physicalStatusBadge.setText("Hardware Key Filter: IME Path Active (Global filtering requires Accessibility Service)");
+            physicalStatusBadge.setTextColor(0xFFFF9500); // Orange warning
+        }
+    }
+
+    private TextView createModifierStripButton(String text) {
+        TextView tv = new TextView(activity);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tv.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        bg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
+        bg.setStroke(dp(1), WiskeyThemeManager.COLOR_OUTLINE);
+        tv.setBackground(bg);
+        tv.setTextColor(Color.WHITE);
+        return tv;
+    }
+
+    private void toggleModifierLatch(int index) {
+        WiskeyHapticFeedback.selectionTick(activity);
+        switch (index) {
+            case 0: latchCtrl = !latchCtrl; updateModBtnStyle(0, latchCtrl); break;
+            case 1: latchAlt = !latchAlt; updateModBtnStyle(1, latchAlt); break;
+            case 2: latchWin = !latchWin; updateModBtnStyle(2, latchWin); break;
+            case 3: latchSpace = !latchSpace; updateModBtnStyle(3, latchSpace); break;
+            case 4: latchCaps = !latchCaps; updateModBtnStyle(4, latchCaps); break;
+            case 5: latchCustom = !latchCustom; updateModBtnStyle(5, latchCustom); break;
+            case 6: // Reset
+                latchCtrl = latchAlt = latchWin = latchSpace = latchCaps = latchCustom = false;
+                for (int i = 0; i < 6; i++) updateModBtnStyle(i, false);
+                WiskeyHapticFeedback.impactMedium(activity);
+                Toast.makeText(activity, "Modifier latches cleared", Toast.LENGTH_SHORT).show();
+                break;
+        }
+    }
+
+    private void updateModBtnStyle(int index, boolean active) {
+        TextView tv = modifierButtons[index];
+        if (tv == null) return;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        if (active) {
+            bg.setColor(Color.WHITE);
+            tv.setTextColor(Color.BLACK);
+        } else {
+            bg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
+            bg.setStroke(dp(1), WiskeyThemeManager.COLOR_OUTLINE);
+            tv.setTextColor(Color.WHITE);
+        }
+        tv.setBackground(bg);
+    }
+
+    private void showShortcutDialog(String title, int currentKey, java.util.function.Consumer<Integer> onSelect) {
+        final String[] options = {"Alt + Space", "Alt + D", "Search / Voice Assist", "Enter", "Escape", "F8", "F9", "F12"};
+        final int[] keyCodes = {
+                KeyEvent.KEYCODE_SPACE,
+                KeyEvent.KEYCODE_D,
+                KeyEvent.KEYCODE_SEARCH,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_ESCAPE,
+                KeyEvent.KEYCODE_F8,
+                KeyEvent.KEYCODE_F9,
+                KeyEvent.KEYCODE_F12
+        };
+
+        int selected = 0;
+        for (int i = 0; i < keyCodes.length; i++) {
+            if (keyCodes[i] == currentKey) {
+                selected = i;
+                break;
+            }
+        }
+
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setSingleChoiceItems(options, selected, (dialog, which) -> {
+                    onSelect.accept(keyCodes[which]);
+                    WiskeyHapticFeedback.selectionTick(activity);
+                    dialog.dismiss();
+                    Toast.makeText(activity, "Shortcut updated: " + options[which], Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private View buildWisTerminalCard() {
@@ -398,7 +839,7 @@ public final class WiskeyDashboardView extends FrameLayout {
             WiskeyHapticFeedback.impactLight(activity);
         });
 
-        card.addView(createSettingRow("Terminal Protection", terminalSwitch));
+        card.addView(createSettingRow("Terminal Protection (Zero Auto-Enter)", terminalSwitch));
         return card;
     }
 
@@ -406,17 +847,18 @@ public final class WiskeyDashboardView extends FrameLayout {
         LinearLayout card = createOledCard();
 
         Switch hapticSwitch = new Switch(activity);
-        hapticSwitch.setChecked(true);
+        hapticSwitch.setChecked(WiskeyThemeManager.isHapticEnabled(activity));
         hapticSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+            WiskeyThemeManager.setHapticEnabled(activity, isChecked);
             WiskeyHapticFeedback.impactLight(activity);
         });
 
-        card.addView(createSettingRow("Haptic Feedback", hapticSwitch));
+        card.addView(createSettingRow("Restrained Haptic Feedback", hapticSwitch));
         return card;
     }
 
     // ==========================================
-    // KEY Dashboard (Keyboard System)
+    // KEY Dashboard (Keyboard System Foundation)
     // ==========================================
 
     private FrameLayout buildKeyDashboard() {
@@ -439,9 +881,8 @@ public final class WiskeyDashboardView extends FrameLayout {
         // 2. Keyboard Color Customization Card
         content.addView(buildKeyColorsCard());
 
-        // 3. Foundation Settings (AI Writing Tools, Rambler, Emojis, Clipboard)
+        // 3. Foundation Settings (PixelBoard / Gboard features)
         if (keyExistingContent != null) {
-            // Remove from current parent if attached
             if (keyExistingContent.getParent() instanceof ViewGroup) {
                 ((ViewGroup) keyExistingContent.getParent()).removeView(keyExistingContent);
             }
@@ -528,14 +969,12 @@ public final class WiskeyDashboardView extends FrameLayout {
 
         card.addView(createDivider());
 
-        // Reset All Colors
+        // Reset Colors
         View resetRow = createClickableRow("Reset Custom Colors", () -> {
             WiskeyHapticFeedback.impactMedium(activity);
             WiskeyThemeManager.resetCharacterColor(activity);
             WiskeyThemeManager.resetEnterButtonColor(activity);
-            WiskeyThemeManager.resetBubbleColor(activity);
-            updateBubbleLivePreview();
-            Toast.makeText(activity, "Colors reset to OLED defaults", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, "Keyboard colors reset to defaults", Toast.LENGTH_SHORT).show();
         });
         card.addView(resetRow);
 
@@ -549,13 +988,15 @@ public final class WiskeyDashboardView extends FrameLayout {
         card.addView(createDivider());
         card.addView(createKeyValueRow("Foundation", "PixelBoard & Google Gboard"));
         card.addView(createDivider());
-        card.addView(createKeyValueRow("Version", "Wiskey 1.0 (v1.3.5)"));
+        card.addView(createKeyValueRow("Voice Engine", "Google Gemini Rambler"));
+        card.addView(createDivider());
+        card.addView(createKeyValueRow("Version", "Wiskey 1.0.0-RC1 (v1.3.5)"));
 
         return card;
     }
 
     // ==========================================
-    // UI Helpers (Apple HIG strict styling)
+    // UI Helpers (Apple HIG styling)
     // ==========================================
 
     private LinearLayout createOledCard() {
@@ -585,6 +1026,46 @@ public final class WiskeyDashboardView extends FrameLayout {
         TextView label = createItemLabel(title);
         row.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
         row.addView(control);
+        return row;
+    }
+
+    private View createStatusActionRow(String title, String statusText, boolean granted, Runnable onClick) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        LinearLayout textCol = new LinearLayout(activity);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView label = createItemLabel(title);
+        textCol.addView(label);
+
+        TextView sub = new TextView(activity);
+        sub.setText(statusText);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        sub.setTextColor(granted ? 0xFF34C759 : 0xFFFF9500);
+        sub.setPadding(0, dp(2), 0, 0);
+        textCol.addView(sub);
+
+        row.addView(textCol, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
+
+        if (!granted) {
+            TextView btn = new TextView(activity);
+            btn.setText("Configure");
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            btn.setTextColor(Color.WHITE);
+            btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            btn.setPadding(dp(12), dp(6), dp(12), dp(6));
+            GradientDrawable btnBg = new GradientDrawable();
+            btnBg.setCornerRadius(dp(12));
+            btnBg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
+            btnBg.setStroke(dp(1), WiskeyThemeManager.COLOR_OUTLINE);
+            btn.setBackground(btnBg);
+            btn.setOnClickListener(v -> onClick.run());
+            row.addView(btn);
+        }
+
         return row;
     }
 
@@ -670,12 +1151,6 @@ public final class WiskeyDashboardView extends FrameLayout {
         }
     }
 
-    private void updateMiniChoices(TextView b1, TextView b2, TextView b3, int index) {
-        applyMiniChoiceStyle(b1, index == 0);
-        applyMiniChoiceStyle(b2, index == 1);
-        applyMiniChoiceStyle(b3, index == 2);
-    }
-
     // ==========================================
     // Service & Permission Controls
     // ==========================================
@@ -709,7 +1184,15 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     private boolean isServiceRunning(Class<?> serviceClass) {
-        return false;
+        return WisBubbleService.isRunning();
+    }
+
+    public void refreshWisStatus() {
+        if (masterBubbleSwitch != null) {
+            masterBubbleSwitch.setChecked(isServiceRunning(WisBubbleService.class));
+        }
+        refreshPhysicalStatus();
+        updateBubbleLivePreview();
     }
 
     // ==========================================
@@ -727,7 +1210,8 @@ public final class WiskeyDashboardView extends FrameLayout {
             case MotionEvent.ACTION_MOVE:
                 float dx = ev.getX() - touchStartX;
                 float dy = ev.getY() - touchStartY;
-                if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                // Only intercept strong horizontal gestures to avoid breaking SeekBars
+                if (Math.abs(dx) > touchSlop * 2 && Math.abs(dx) > Math.abs(dy) * 2.5f) {
                     isSwiping = true;
                     return true;
                 }
