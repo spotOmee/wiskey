@@ -107,11 +107,19 @@ jobs:
           echo "WISKEY_KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
 
       - name: Build Android Project & Wiskey Artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew || true
             ./gradlew assembleDebug --no-daemon --stacktrace || true
             find app/build/outputs/apk/debug/ -name "*.apk" -exec cp {} output/debug-wrapper/app-debug.apk \; || true
+          fi
+
+          if [ ! -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
+            echo "Fetching baseline Gboard APK from gboard-baseline release..."
+            mkdir -p backups/pixelboard_baseline
+            gh release download gboard-baseline -p "PixelBoard-1.3.5.apk" -D backups/pixelboard_baseline/ --clobber || true
           fi
 
           if [ -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
