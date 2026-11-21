@@ -22,7 +22,8 @@ import hashlib
 import subprocess
 from typing import List, Tuple
 
-MIN_PRODUCTION_SIZE_BYTES = 100 * 1024 * 1024  # 100 MB minimum threshold
+MIN_PRODUCTION_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB minimum threshold (rejects 10.8 MB debug wrapper)
+MAX_PRODUCTION_SIZE_BYTES = 100_000_000       # 100,000,000 bytes hard gate (strictly < 100 MB decimal)
 
 REQUIRED_NATIVE_LIBS = [
     "lib/arm64-v8a/libdictation_jni.so",
@@ -84,11 +85,15 @@ def main():
     print(f"SHA-256:    {sha256}")
     print(f"SHA-1:      {sha1}")
 
-    # 2. Strict size threshold (Reject debug UI wrapper)
+    # 2. Strict size threshold (Reject debug UI wrapper and enforce < 100,000,000 bytes hard gate)
     if file_size < MIN_PRODUCTION_SIZE_BYTES:
         errors.append(
             f"APK is unexpectedly small ({size_mb:.2f} MB < {MIN_PRODUCTION_SIZE_BYTES // (1024*1024)} MB). "
             f"This appears to be a debug UI wrapper (app-debug.apk) instead of the full Wiskey production APK!"
+        )
+    if file_size >= MAX_PRODUCTION_SIZE_BYTES:
+        errors.append(
+            f"APK size ({file_size:,} bytes) violates the strict < 100,000,000 bytes release gate!"
         )
 
     # 3. Archive inspection
