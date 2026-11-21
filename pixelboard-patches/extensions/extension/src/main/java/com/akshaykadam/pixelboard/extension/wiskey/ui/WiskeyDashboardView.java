@@ -69,6 +69,12 @@ public final class WiskeyDashboardView extends FrameLayout {
     private TextView bubbleStatusLabel;
     private Switch masterBubbleSwitch;
 
+    // Readiness status labels
+    private TextView overlayStatusLabel;
+    private TextView accessStatusLabel;
+    private TextView audioStatusLabel;
+    private TextView batteryStatusLabel;
+
     // Appearance dynamic labels
     private TextView sizeValueLabel;
     private TextView opacityValueLabel;
@@ -358,6 +364,7 @@ public final class WiskeyDashboardView extends FrameLayout {
                 "Display Over Other Apps",
                 overlayGranted ? "Granted" : "Required",
                 overlayGranted,
+                v -> overlayStatusLabel = v,
                 () -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         Intent intent = new Intent(
@@ -375,6 +382,7 @@ public final class WiskeyDashboardView extends FrameLayout {
                 "Accessibility Service",
                 accessGranted ? "Connected" : "Required for Fallback & Shortcuts",
                 accessGranted,
+                v -> accessStatusLabel = v,
                 () -> {
                     Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
                     activity.startActivity(intent);
@@ -390,6 +398,7 @@ public final class WiskeyDashboardView extends FrameLayout {
                 "Microphone Capture",
                 audioGranted ? "Ready" : "Requested on First Dictation",
                 audioGranted,
+                v -> audioStatusLabel = v,
                 () -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !audioGranted) {
                         activity.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 101);
@@ -406,6 +415,7 @@ public final class WiskeyDashboardView extends FrameLayout {
                 "Battery Optimization Exemption",
                 batteryIgnored ? "Exempted" : "Recommended for Deep Sleep",
                 batteryIgnored,
+                v -> batteryStatusLabel = v,
                 () -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryIgnored) {
                         try {
@@ -1030,6 +1040,11 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     private View createStatusActionRow(String title, String statusText, boolean granted, Runnable onClick) {
+        return createStatusActionRow(title, statusText, granted, null, onClick);
+    }
+
+    private View createStatusActionRow(String title, String statusText, boolean granted,
+                                       java.util.function.Consumer<TextView> labelBinder, Runnable onClick) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1046,6 +1061,9 @@ public final class WiskeyDashboardView extends FrameLayout {
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         sub.setTextColor(granted ? 0xFF34C759 : 0xFFFF9500);
         sub.setPadding(0, dp(2), 0, 0);
+        if (labelBinder != null) {
+            labelBinder.accept(sub);
+        }
         textCol.addView(sub);
 
         row.addView(textCol, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
@@ -1191,6 +1209,34 @@ public final class WiskeyDashboardView extends FrameLayout {
         if (masterBubbleSwitch != null) {
             masterBubbleSwitch.setChecked(isServiceRunning(WisBubbleService.class));
         }
+
+        boolean overlayGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(activity);
+        if (overlayStatusLabel != null) {
+            overlayStatusLabel.setText(overlayGranted ? "Granted" : "Required");
+            overlayStatusLabel.setTextColor(overlayGranted ? 0xFF34C759 : 0xFFFF9500);
+        }
+
+        boolean accessGranted = VoiceAccessibilityService.isServiceConnected();
+        if (accessStatusLabel != null) {
+            accessStatusLabel.setText(accessGranted ? "Connected" : "Required for Fallback & Shortcuts");
+            accessStatusLabel.setTextColor(accessGranted ? 0xFF34C759 : 0xFFFF9500);
+        }
+
+        boolean audioGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        if (audioStatusLabel != null) {
+            audioStatusLabel.setText(audioGranted ? "Ready" : "Requested on First Dictation");
+            audioStatusLabel.setTextColor(audioGranted ? 0xFF34C759 : 0xFFFF9500);
+        }
+
+        PowerManager pm = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+        boolean batteryIgnored = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                (pm != null && pm.isIgnoringBatteryOptimizations(activity.getPackageName()));
+        if (batteryStatusLabel != null) {
+            batteryStatusLabel.setText(batteryIgnored ? "Exempted" : "Recommended for Deep Sleep");
+            batteryStatusLabel.setTextColor(batteryIgnored ? 0xFF34C759 : 0xFFFF9500);
+        }
+
         refreshPhysicalStatus();
         updateBubbleLivePreview();
     }

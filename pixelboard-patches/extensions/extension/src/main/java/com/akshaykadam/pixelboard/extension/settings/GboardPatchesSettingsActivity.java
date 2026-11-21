@@ -222,6 +222,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     private SpeechRecognizer offlineSpeechRecognizer;
     private int offlineSpeechLanguageQueryGeneration;
     private Runnable offlineSpeechLanguageQueryTimeoutRunnable;
+    private com.akshaykadam.pixelboard.extension.wiskey.ui.WiskeyDashboardView wiskeyDashboardView;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -276,6 +277,9 @@ public final class GboardPatchesSettingsActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
+        if (wiskeyDashboardView != null) {
+            wiskeyDashboardView.refreshWisStatus();
+        }
         featureLifecycleEnabled = true;
         applyOrchestration(settingsOrchestrator.accept(
                 GboardPatchesSettingsOrchestrator.Event.resume()));
@@ -1700,9 +1704,9 @@ public final class GboardPatchesSettingsActivity extends Activity
 
         contentScrollView.addView(contentColumn);
 
-        com.akshaykadam.pixelboard.extension.wiskey.ui.WiskeyDashboardView dashboardView =
+        wiskeyDashboardView =
                 new com.akshaykadam.pixelboard.extension.wiskey.ui.WiskeyDashboardView(this, contentScrollView);
-        shell.addView(dashboardView, new LinearLayout.LayoutParams(
+        shell.addView(wiskeyDashboardView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f));

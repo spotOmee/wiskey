@@ -49,7 +49,11 @@ public final class WisBubbleService extends Service {
     public void onCreate() {
         super.onCreate();
         isRunning = true;
-        startForegroundServiceNotification();
+        try {
+            startForegroundServiceNotification();
+        } catch (Throwable t) {
+            Log.w(TAG, "Foreground service notification non-fatal warning", t);
+        }
         initOverlay();
         registerPreferenceObserver();
         // Arm Rambler bridge context
@@ -73,7 +77,12 @@ public final class WisBubbleService extends Service {
                     .setContentText("WIS bubble active")
                     .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                     .build();
-            startForeground(NOTIFICATION_ID, notification);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
         }
     }
 

@@ -73,6 +73,27 @@ class Builder:
         manifest_content = manifest_content.replace('android:label="PixelBoard Settings"', 'android:label="Wiskey Settings"')
         manifest_content = manifest_content.replace('android:label="PixelBoard Spell Checker"', 'android:label="Wiskey Spell Checker"')
 
+        # 2b. Redirect application launcher to GboardPatchesSettingsActivity (Wiskey Dashboard)
+        # and remove category.LAUNCHER from LauncherActivity to prevent duplicate launcher icons.
+        wiskey_launcher_activity = """        <activity android:configChanges="keyboardHidden|orientation|screenSize" android:exported="true" android:label="Wiskey" android:name="com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettingsActivity" android:theme="@style/style_0x7f150431">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>"""
+        manifest_content = re.sub(
+            r'<activity\s+[^>]*android:name="com\.akshaykadam\.pixelboard\.extension\.settings\.GboardPatchesSettingsActivity"[^>]*/>',
+            wiskey_launcher_activity,
+            manifest_content,
+        )
+
+        launcher_activity_pattern = r'(<activity\s+[^>]*android:name="com\.google\.android\.libraries\.inputmethod\.launcher\.LauncherActivity"[^>]*>[\s\S]*?)<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*/>([\s\S]*?</activity>)'
+        manifest_content = re.sub(
+            launcher_activity_pattern,
+            r'\1<category android:name="android.intent.category.DEFAULT"/>\2',
+            manifest_content,
+        )
+
         # Clean split APK requirements so the output functions as a universal standalone APK
         manifest_content = manifest_content.replace('android:isSplitRequired="true"', 'android:isSplitRequired="false"')
         manifest_content = manifest_content.replace('android:isolatedSplits="true"', 'android:isolatedSplits="false"')
@@ -97,8 +118,10 @@ class Builder:
             sdk_perms_block = "\n".join(sdk_and_perms) + "\n"
             manifest_content = manifest_content.replace("<application", sdk_perms_block + "    <application", 1)
 
-        # 4. Inject WisBubbleService and VoiceAccessibilityService
-        wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService"/>
+        # 4. Inject WisBubbleService and VoiceAccessibilityService with Android 15 SpecialUse property & Accessibility XML metadata
+        wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating voice dictation bubble for accessibility and multimodal text input"/>
+        </service>
         <service android:name="com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService"
                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
                  android:label="Wiskey Voice Service"
@@ -106,6 +129,7 @@ class Builder:
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/wiskey_accessibility_service_config" />
         </service>
 """
         if "WisBubbleService" not in manifest_content:
@@ -138,6 +162,26 @@ class Builder:
         print_success("Injected SYSTEM_ALERT_WINDOW, WisBubbleService, and VoiceAccessibilityService")
         print_success("Migrated authorities and custom permissions to com.mdhameeali.wiskey (side-by-side mode)")
 
+        # 5b. Generate and compile Accessibility Service Configuration XML
+        res_xml_dir = os.path.join(work_dir, "accessibility_res", "xml")
+        os.makedirs(res_xml_dir, exist_ok=True)
+        config_xml_path = os.path.join(res_xml_dir, "wiskey_accessibility_service_config.xml")
+        with open(config_xml_path, "w", encoding="utf-8") as f:
+            f.write("""<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeViewFocused"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:notificationTimeout="100"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews|flagReportViewIds|flagRequestFilterKeyEvents"
+    android:canRetrieveWindowContent="true"
+    android:canRequestFilterKeyEvents="true" />
+""")
+        compiled_res_dir = os.path.join(work_dir, "accessibility_compiled")
+        os.makedirs(compiled_res_dir, exist_ok=True)
+        compile_cmd = [self.aapt2_bin, "compile", config_xml_path, "-o", compiled_res_dir]
+        run_command(compile_cmd)
+        compiled_flat = os.path.join(compiled_res_dir, "xml_wiskey_accessibility_service_config.xml.flat")
+
         # 6. Compile binary manifest with aapt2 link using --rename-manifest-package
         manifest_apk = os.path.join(work_dir, "manifest_out.apk")
         aapt2_cmd = [
@@ -150,8 +194,10 @@ class Builder:
             "--version-name", "18.6.3.1002251336-release-arm64-v8a",
             "--rename-manifest-package", "com.mdhameeali.wiskey",
             "--manifest", modified_manifest_path,
-            "-o", manifest_apk,
         ]
+        if os.path.exists(compiled_flat):
+            aapt2_cmd.append(compiled_flat)
+        aapt2_cmd.extend(["-o", manifest_apk])
         print_info("Compiling binary AndroidManifest.xml with aapt2 link...")
         res_aapt2 = run_command(aapt2_cmd)
         if res_aapt2.returncode != 0:
@@ -218,6 +264,14 @@ class Builder:
 
                 # Inject updated binary AndroidManifest.xml
                 zout.writestr("AndroidManifest.xml", binary_manifest)
+
+                # Inject compiled accessibility service config XML if present in manifest_out.apk
+                manifest_apk = os.path.join(os.path.dirname(os.path.abspath(output_raw_apk)), "manifest_out.apk")
+                if os.path.exists(manifest_apk):
+                    with zipfile.ZipFile(manifest_apk, "r") as zman:
+                        for m_item in zman.infolist():
+                            if m_item.filename.startswith("res/xml") and "wiskey_accessibility" in m_item.filename:
+                                zout.writestr(m_item, zman.read(m_item.filename))
 
         out_size = os.path.getsize(output_raw_apk)
         print_success(f"Intermediate APK assembled: {output_raw_apk} ({out_size:,} bytes)")
