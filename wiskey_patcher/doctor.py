@@ -11,8 +11,8 @@ import subprocess
 from typing import Dict, List, Tuple
 from .common import (
     TOOL_DEPENDENCIES,
-    DEFAULT_ANDROID_JAR,
-    DEFAULT_R8_JAR,
+    resolve_android_jar,
+    resolve_r8_jar,
     which,
     print_header,
     print_success,
@@ -79,8 +79,8 @@ def run_doctor(verbose: bool = False) -> bool:
 
     # 4. Required Framework JARs
     jar_checks = [
-        ("android.jar", DEFAULT_ANDROID_JAR, "Android SDK Platform library (API 34/35/36)"),
-        ("r8.jar", DEFAULT_R8_JAR, "R8/D8 compiler tool library"),
+        ("android.jar", resolve_android_jar(), "Android SDK Platform library (API 34/35/36)"),
+        ("r8.jar", resolve_r8_jar(), "R8/D8 compiler tool library"),
     ]
 
     for name, path, desc in jar_checks:

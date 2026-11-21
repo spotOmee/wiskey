@@ -87,6 +87,22 @@ jobs:
           echo "$BUILD_TOOLS_DIR" >> $GITHUB_PATH
           mkdir -p output output/debug-wrapper /tmp/signing
 
+      - name: Install Patcher Dependencies (smali, baksmali, apktool, r8)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y smali baksmali apktool
+          mkdir -p /tmp/tools
+          if [ ! -f "/tmp/tools/r8.jar" ]; then
+            curl -sSL -o /tmp/tools/r8.jar https://storage.googleapis.com/r8-releases/raw/r8.jar || true
+          fi
+          if [ -f "/tmp/tools/r8.jar" ]; then
+            echo "R8_JAR=/tmp/tools/r8.jar" >> $GITHUB_ENV
+          fi
+          PLATFORM_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$PLATFORM_JAR" ]; then
+            echo "ANDROID_JAR=$PLATFORM_JAR" >> $GITHUB_ENV
+          fi
+
       - name: Configure Signing Credentials from Repository Secrets
         if: env.RELEASE_KEYSTORE_BASE64 != ''
         env:

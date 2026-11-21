@@ -77,9 +77,39 @@ def resolve_icons_dir(workspace_root: Optional[str] = None) -> Optional[str]:
 
     return None
 
-# Default Paths (overridable via environment variables)
-DEFAULT_ANDROID_JAR = os.environ.get("ANDROID_JAR", "/home/tools/android.jar")
-DEFAULT_R8_JAR = os.environ.get("R8_JAR", "/home/tools/r8.jar")
+def resolve_android_jar() -> str:
+    """Intelligently resolves android.jar from environment, local PRoot, or Android SDK platforms."""
+    if "ANDROID_JAR" in os.environ and os.path.exists(os.environ["ANDROID_JAR"]):
+        return os.environ["ANDROID_JAR"]
+    if os.path.exists("/home/tools/android.jar"):
+        return "/home/tools/android.jar"
+    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if android_home:
+        for api in (35, 34, 33, 32, 31, 30, 29):
+            p = os.path.join(android_home, "platforms", f"android-{api}", "android.jar")
+            if os.path.exists(p):
+                return p
+    return "/home/tools/android.jar"
+
+def resolve_r8_jar() -> str:
+    """Intelligently resolves r8.jar or d8.jar from environment, local PRoot, or Android SDK paths."""
+    if "R8_JAR" in os.environ and os.path.exists(os.environ["R8_JAR"]):
+        return os.environ["R8_JAR"]
+    if os.path.exists("/home/tools/r8.jar"):
+        return "/home/tools/r8.jar"
+    if os.path.exists("/tmp/tools/r8.jar"):
+        return "/tmp/tools/r8.jar"
+    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if android_home:
+        for root, dirs, files in os.walk(android_home):
+            for name in ("r8.jar", "d8.jar"):
+                if name in files:
+                    return os.path.join(root, name)
+    return "/home/tools/r8.jar"
+
+# Default Paths (overridable via environment variables or auto-discovered from SDK)
+DEFAULT_ANDROID_JAR = resolve_android_jar()
+DEFAULT_R8_JAR = resolve_r8_jar()
 DEFAULT_AAPT2 = os.environ.get("AAPT2_PATH", "/bin/aapt2")
 DEFAULT_AAPT = os.environ.get("AAPT_PATH", "/bin/aapt")
 
