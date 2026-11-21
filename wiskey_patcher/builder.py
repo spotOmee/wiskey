@@ -21,6 +21,8 @@ from .common import (
     print_info,
     DEFAULT_ANDROID_JAR,
     DEFAULT_AAPT2,
+    ICON_RESOURCE_MAP,
+    resolve_icons_dir,
 )
 
 class Builder:
@@ -36,6 +38,7 @@ class Builder:
         self.aapt2_bin = which("aapt2") or DEFAULT_AAPT2
         self.apktool_bin = which("apktool") or "apktool"
         self.android_jar = DEFAULT_ANDROID_JAR
+        self.icons_dir = resolve_icons_dir(self.workspace_root)
 
     def inject_manifest(self, base_apk: str, work_dir: str) -> bytes:
         """
@@ -153,6 +156,7 @@ class Builder:
         merged_classes_dex: str,
         binary_manifest: bytes,
         output_raw_apk: str,
+        icons_dir: Optional[str] = None,
     ) -> str:
         """
         Assembles intermediate unsigned APK from base resources, merged classes.dex,
@@ -166,22 +170,7 @@ class Builder:
         total_entries = 0
         updated_icons = 0
 
-        # Wiskey launcher icon mapping for Gboard/PixelBoard adaptive icon layers
-        icon_res_map = {
-            "res/cuu.webp": "cuu.webp",  # mdpi bg
-            "res/Tcw.webp": "Tcw.webp",  # hdpi bg
-            "res/3b_.webp": "3b_.webp",  # xhdpi bg
-            "res/JN5.webp": "JN5.webp",  # xhdpi bg
-            "res/uRn.webp": "uRn.webp",  # xxxhdpi bg
-            "res/eRH.webp": "eRH.webp",  # mdpi fg
-            "res/FKo.webp": "FKo.webp",  # hdpi fg
-            "res/EJy.webp": "EJy.webp",  # xhdpi fg
-            "res/ZCC.webp": "ZCC.webp",  # xxhdpi fg
-            "res/aQv.webp": "aQv.webp",  # xxxhdpi fg
-        }
-        icons_dir = os.path.join(os.path.dirname(__file__), "assets/icons/apk_res")
-        if not os.path.exists(icons_dir):
-            icons_dir = os.path.join(self.workspace_root, "assets/icons/apk_res")
+        target_icons_dir = icons_dir or self.icons_dir
 
         with zipfile.ZipFile(base_apk, "r") as zin:
             with zipfile.ZipFile(output_raw_apk, "w", compression=zipfile.ZIP_DEFLATED) as zout:
@@ -199,8 +188,8 @@ class Builder:
                         continue
 
                     # Replace old launcher icons with Wiskey canonical app_icon.png assets
-                    if item.filename in icon_res_map and os.path.exists(icons_dir):
-                        replacement_icon = os.path.join(icons_dir, icon_res_map[item.filename])
+                    if item.filename in ICON_RESOURCE_MAP and target_icons_dir and os.path.exists(target_icons_dir):
+                        replacement_icon = os.path.join(target_icons_dir, ICON_RESOURCE_MAP[item.filename])
                         if os.path.exists(replacement_icon):
                             with open(replacement_icon, "rb") as f_icon:
                                 zout.writestr(item, f_icon.read())

@@ -43,6 +43,40 @@ KNOWN_BASELINE_HASHES = {
 # Required CLI Tools
 TOOL_DEPENDENCIES = ["python3", "aapt2", "aapt", "baksmali", "smali", "zipalign", "apksigner", "java", "javac"]
 
+# Canonical Gboard / PixelBoard 18.6.3 Obfuscated Adaptive Launcher Icon Mapping
+ICON_RESOURCE_MAP: Dict[str, str] = {
+    "res/cuu.webp": "cuu.webp",  # mdpi background
+    "res/Tcw.webp": "Tcw.webp",  # hdpi background
+    "res/3b_.webp": "3b_.webp",  # xhdpi background
+    "res/JN5.webp": "JN5.webp",  # xxhdpi background
+    "res/uRn.webp": "uRn.webp",  # xxxhdpi background
+    "res/eRH.webp": "eRH.webp",  # mdpi foreground
+    "res/FKo.webp": "FKo.webp",  # hdpi foreground
+    "res/EJy.webp": "EJy.webp",  # xhdpi foreground
+    "res/ZCC.webp": "ZCC.webp",  # xxhdpi foreground
+    "res/aQv.webp": "aQv.webp",  # xxxhdpi foreground
+}
+
+def resolve_icons_dir(workspace_root: Optional[str] = None) -> Optional[str]:
+    """Resolves the canonical directory containing compiled Wiskey icon WebP replacements."""
+    # 1. Package-internal assets (standalone distribution mode)
+    pkg_assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icons", "apk_res")
+    if os.path.isdir(pkg_assets):
+        return pkg_assets
+
+    # 2. Workspace root assets
+    if workspace_root:
+        ws_assets = os.path.join(os.path.abspath(workspace_root), "assets", "icons", "apk_res")
+        if os.path.isdir(ws_assets):
+            return ws_assets
+
+    # 3. Relative fallback from current directory
+    cwd_assets = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "icons", "apk_res"))
+    if os.path.isdir(cwd_assets):
+        return cwd_assets
+
+    return None
+
 # Default Paths (overridable via environment variables)
 DEFAULT_ANDROID_JAR = os.environ.get("ANDROID_JAR", "/home/tools/android.jar")
 DEFAULT_R8_JAR = os.environ.get("R8_JAR", "/home/tools/r8.jar")

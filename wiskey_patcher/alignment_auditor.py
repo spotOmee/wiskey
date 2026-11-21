@@ -63,6 +63,8 @@ class FullAlignmentAuditReport:
     verdict: str = ""
     notes: List[str] = field(default_factory=list)
 
+AlignmentAuditReport = FullAlignmentAuditReport
+
 class AlignmentAuditor:
     """Performs deep ELF segment and ZIP alignment auditing for Android 15 compliance."""
 

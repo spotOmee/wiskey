@@ -103,6 +103,26 @@ class Signer:
         keystore_path = os.path.abspath(keystore_path)
         os.makedirs(os.path.dirname(keystore_path), exist_ok=True)
 
+        if os.path.exists(keystore_path):
+            # Verify existing keystore password validity
+            cmd_check = [
+                self.keytool_bin,
+                "-list",
+                "-keystore", keystore_path,
+                "-storepass", store_pass,
+            ]
+            res_check = run_command(cmd_check)
+            if res_check.returncode != 0:
+                user_home = os.path.expanduser("~")
+                default_user_ks = os.path.abspath(os.path.join(user_home, ".wiskey", "wiskey-user.keystore"))
+                if os.path.abspath(keystore_path) == default_user_ks:
+                    print_warning(f"Default keystore has mismatched credentials. Regenerating cleanly at {keystore_path}...")
+                    os.remove(keystore_path)
+                else:
+                    raise RuntimeError(
+                        f"Existing keystore at {keystore_path} cannot be opened with the provided password: {res_check.stderr}"
+                    )
+
         if not os.path.exists(keystore_path):
             print_info(f"Generating new local RSA 2048 signing keystore at {keystore_path}...")
             cmd_gen = [

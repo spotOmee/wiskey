@@ -33,14 +33,18 @@ from wiskey_patcher.common import (
     Colors,
     sha256_file,
 )
-from wiskey_patcher.doctor import run_doctor
-from wiskey_patcher.source_validator import SourceValidator
-from wiskey_patcher.inspector import Inspector
-from wiskey_patcher.planner import generate_plan, print_plan
-from wiskey_patcher.patcher_engine import PatcherEngine
-from wiskey_patcher.builder import Builder
-from wiskey_patcher.signer import Signer, KeystoreConfig
-from wiskey_patcher.verifier import Verifier
+from wiskey_patcher import (
+    run_doctor,
+    SourceValidator,
+    Inspector,
+    generate_plan,
+    print_plan,
+    PatcherEngine,
+    Builder,
+    Signer,
+    KeystoreConfig,
+    Verifier,
+)
 
 DEFAULT_WORK_DIR = "/tmp/wiskey_patcher_work"
 

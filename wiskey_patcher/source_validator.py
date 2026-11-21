@@ -50,6 +50,9 @@ class SourcePackage:
         return self.working_monolithic_apk or self.base_apk_path
 
 
+SourceValidationResult = SourcePackage
+
+
 class SourceValidator:
     """Validates monolithic, split-directory, or APK-set archives from user-supplied sources."""
 
