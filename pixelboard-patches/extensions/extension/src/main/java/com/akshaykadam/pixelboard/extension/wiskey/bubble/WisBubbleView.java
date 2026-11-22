@@ -6,16 +6,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -24,19 +25,25 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.widget.Toast;
 
 import com.akshaykadam.pixelboard.extension.wiskey.haptics.WiskeyHapticFeedback;
 import com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge;
 import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyThemeManager;
 
+import java.io.InputStream;
+
 /**
- * Floating Whisper Bubble View.
+ * Floating Whisper Bubble View (Wispr Flow style).
  *
  * Implements:
  * - App icon rendering inside bubble with continuous corner radius interpolation
- * - Live equalizer waveform animation only during active recording
- * - Listening… / Processing… status labels beside bubble
+ * - Idle ambient horizontal wave animation
+ * - Live 7-bar voice-reactive equalizer waveform animation reading real-time audio amplitude
+ * - Dual interaction modes: Press-and-Hold (compact pill) and Tap-to-Talk (3-part [X] [Wave] [✓] pill)
+ * - Auto-show on editable text focus, auto-hide when not typing
+ * - Listening… / Processing… status labels
  * - Compact Review panel with recognized text, "Yes" (commit once), and "Cut" (discard) buttons
  * - External mouse right-click = Confirm/Yes; left-click on Cut = Discard
  * - 100% silent interaction: zero click sounds, beeps, or chimes.
@@ -71,6 +78,7 @@ public final class WisBubbleView extends View {
     private final RectF reviewCardBounds = new RectF();
     private final RectF yesButtonRect = new RectF();
     private final RectF cutButtonRect = new RectF();
+    private final RectF tapPillBounds = new RectF();
 
     private DragListener dragListener;
     private OnShapeChangeListener shapeChangeListener;
@@ -84,9 +92,17 @@ public final class WisBubbleView extends View {
     private boolean isHolding = false;
     private long touchDownTime = 0;
 
-    private float pulseScale = 1.0f;
-    private ValueAnimator pulseAnimator;
     private Bitmap logoBitmap = null;
+
+    // Ambient Wave Animation (Idle State)
+    private float ambientPhase = 0.0f;
+    private ValueAnimator ambientAnimator;
+
+    // Voice-Reactive Equalizer (Listening State)
+    private float currentAudioLevel = 0.0f;
+    private float targetAudioLevel = 0.0f;
+    private long lastRmsUpdateTime = 0;
+    private ValueAnimator audioLevelAnimator;
 
     private final WiskeyRamblerBridge.SessionCallback bridgeCallback = new WiskeyRamblerBridge.SessionCallback() {
         @Override
@@ -96,18 +112,34 @@ public final class WisBubbleView extends View {
                     newState == WiskeyRamblerBridge.State.COMPLETED ||
                     newState == WiskeyRamblerBridge.State.CANCELLED ||
                     newState == WiskeyRamblerBridge.State.FAILED) {
-                    stopPulsing();
+                    stopAudioLevelAnimation();
+                    startAmbientAnimation();
                 } else if (newState == WiskeyRamblerBridge.State.RECORDING_TAP ||
-                           newState == WiskeyRamblerBridge.State.RECORDING_HOLD ||
-                           newState == WiskeyRamblerBridge.State.PROCESSING) {
-                    startPulsing();
+                           newState == WiskeyRamblerBridge.State.RECORDING_HOLD) {
+                    stopAmbientAnimation();
+                    startAudioLevelAnimation();
+                } else if (newState == WiskeyRamblerBridge.State.PROCESSING) {
+                    stopAudioLevelAnimation();
+                    stopAmbientAnimation();
                 }
                 notifyShapeChanged();
             });
         }
 
         @Override
-        public void onRmsChanged(float rmsDb) {}
+        public void onRmsChanged(float rmsDb) {
+            lastRmsUpdateTime = SystemClock.uptimeMillis();
+            // Map rmsDb to normalized 0.05f .. 1.0f range
+            float normalized;
+            if (rmsDb < -20f) {
+                normalized = 0.05f;
+            } else if (rmsDb < 0f) {
+                normalized = 0.05f + (rmsDb + 20f) / 20f * 0.45f;
+            } else {
+                normalized = 0.50f + Math.min(rmsDb / 12f, 1.0f) * 0.50f;
+            }
+            targetAudioLevel = Math.max(0.05f, Math.min(1.0f, normalized));
+        }
 
         @Override
         public void onTranscriptReady(String transcript) {
@@ -129,6 +161,7 @@ public final class WisBubbleView extends View {
         setSoundEffectsEnabled(false);
         initPaints();
         ensureLogoLoaded();
+        startAmbientAnimation();
     }
 
     public void setDragListener(DragListener listener) {
@@ -140,8 +173,41 @@ public final class WisBubbleView extends View {
     }
 
     public void applyAppearancePreferences() {
+        ensureLogoLoaded();
         requestLayout();
         invalidate();
+    }
+
+    public void onEditableFocusChanged(boolean hasEditableFocus) {
+        WiskeyRamblerBridge.State state = WiskeyRamblerBridge.getInstance().getCurrentState();
+        // Never hide during an active voice session
+        if (state != WiskeyRamblerBridge.State.IDLE) {
+            setVisibility(View.VISIBLE);
+            return;
+        }
+
+        // If currently focused inside Wiskey app itself (e.g. settings dashboard), keep visible
+        try {
+            Context ctx = getContext();
+            String activePkg = WiskeyRamblerBridge.getInstance().getActivePackageName();
+            if (ctx.getPackageName().equals(activePkg)) {
+                setVisibility(View.VISIBLE);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // Auto-show when an editable text field has focus; auto-hide when not typing
+        if (hasEditableFocus) {
+            if (getVisibility() != View.VISIBLE) {
+                setVisibility(View.VISIBLE);
+                notifyShapeChanged();
+            }
+        } else {
+            if (getVisibility() != View.GONE) {
+                setVisibility(View.GONE);
+            }
+        }
     }
 
     @Override
@@ -149,12 +215,14 @@ public final class WisBubbleView extends View {
         super.onAttachedToWindow();
         setSoundEffectsEnabled(false);
         WiskeyRamblerBridge.getInstance().registerSessionCallback(bridgeCallback);
+        startAmbientAnimation();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         WiskeyRamblerBridge.getInstance().unregisterSessionCallback(bridgeCallback);
-        stopPulsing();
+        stopAmbientAnimation();
+        stopAudioLevelAnimation();
         super.onDetachedFromWindow();
     }
 
@@ -185,8 +253,28 @@ public final class WisBubbleView extends View {
 
     private void ensureLogoLoaded() {
         if (logoBitmap != null) return;
+        Context ctx = getContext();
+
+        // 1. Try loading 90893.png from assets
         try {
-            Context ctx = getContext();
+            InputStream is = ctx.getAssets().open("90893.png");
+            logoBitmap = BitmapFactory.decodeStream(is);
+            if (is != null) is.close();
+            if (logoBitmap != null) return;
+        } catch (Throwable ignored) {
+        }
+
+        // 2. Try loading app_icon.png from assets
+        try {
+            InputStream is = ctx.getAssets().open("app_icon.png");
+            logoBitmap = BitmapFactory.decodeStream(is);
+            if (is != null) is.close();
+            if (logoBitmap != null) return;
+        } catch (Throwable ignored) {
+        }
+
+        // 3. Fallback to package application icon
+        try {
             Drawable appIcon = ctx.getPackageManager().getApplicationIcon(ctx.getPackageName());
             if (appIcon != null) {
                 int size = dp(64);
@@ -201,6 +289,64 @@ public final class WisBubbleView extends View {
         }
     }
 
+    private void startAmbientAnimation() {
+        if (ambientAnimator != null) return;
+        ambientAnimator = ValueAnimator.ofFloat(0.0f, (float) (2 * Math.PI));
+        ambientAnimator.setDuration(2600);
+        ambientAnimator.setInterpolator(new LinearInterpolator());
+        ambientAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        ambientAnimator.setRepeatMode(ValueAnimator.RESTART);
+        ambientAnimator.addUpdateListener(animation -> {
+            ambientPhase = (Float) animation.getAnimatedValue();
+            WiskeyRamblerBridge.State st = WiskeyRamblerBridge.getInstance().getCurrentState();
+            if (st == WiskeyRamblerBridge.State.IDLE) {
+                invalidate();
+            }
+        });
+        ambientAnimator.start();
+    }
+
+    private void stopAmbientAnimation() {
+        if (ambientAnimator != null) {
+            ambientAnimator.cancel();
+            ambientAnimator = null;
+        }
+    }
+
+    private void startAudioLevelAnimation() {
+        if (audioLevelAnimator != null) return;
+        audioLevelAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        audioLevelAnimator.setDuration(1000);
+        audioLevelAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        audioLevelAnimator.addUpdateListener(animation -> {
+            WiskeyRamblerBridge.State st = WiskeyRamblerBridge.getInstance().getCurrentState();
+            if (st == WiskeyRamblerBridge.State.RECORDING_TAP || st == WiskeyRamblerBridge.State.RECORDING_HOLD) {
+                long now = SystemClock.uptimeMillis();
+                if (now - lastRmsUpdateTime > 180) {
+                    // Acoustic cadence fallback when RMS callback is paused
+                    float t = (now % 1000) / 1000.0f;
+                    targetAudioLevel = 0.25f + 0.55f * (float) (0.5 * Math.sin(t * 2 * Math.PI) + 0.5 * Math.sin(t * 4 * Math.PI));
+                }
+                // Brisk attack (0.35f) and smooth decay (0.12f)
+                float attack = 0.35f;
+                float decay = 0.12f;
+                float factor = (targetAudioLevel > currentAudioLevel) ? attack : decay;
+                currentAudioLevel += (targetAudioLevel - currentAudioLevel) * factor;
+                invalidate();
+            }
+        });
+        audioLevelAnimator.start();
+    }
+
+    private void stopAudioLevelAnimation() {
+        if (audioLevelAnimator != null) {
+            audioLevelAnimator.cancel();
+            audioLevelAnimator = null;
+        }
+        currentAudioLevel = 0.0f;
+        targetAudioLevel = 0.0f;
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         Context ctx = getContext();
@@ -210,8 +356,11 @@ public final class WisBubbleView extends View {
         int width = baseSize;
         int height = baseSize;
 
-        if (state == WiskeyRamblerBridge.State.RECORDING_TAP || state == WiskeyRamblerBridge.State.RECORDING_HOLD) {
-            width = baseSize + dp(110); // Bubble + "Listening…" pill
+        if (state == WiskeyRamblerBridge.State.RECORDING_HOLD) {
+            width = baseSize + dp(120); // Compact listening pill [ Logo + Equalizer + "Listening…" ]
+        } else if (state == WiskeyRamblerBridge.State.RECORDING_TAP) {
+            width = Math.max(dp(220), baseSize + dp(170)); // 3-part monochrome pill [ X ] [ Wave ] [ ✓ ]
+            height = Math.max(baseSize, dp(54));
         } else if (state == WiskeyRamblerBridge.State.PROCESSING) {
             width = baseSize + dp(120); // Bubble + "Processing…" pill
         } else if (state == WiskeyRamblerBridge.State.REVIEW) {
@@ -256,20 +405,63 @@ public final class WisBubbleView extends View {
         float logoPad = dp(10);
         logoBounds.set(bubbleBounds.left + logoPad, bubbleBounds.top + logoPad,
                 bubbleBounds.right - logoPad, bubbleBounds.bottom - logoPad);
-        drawLogo(canvas, logoBounds, (state == WiskeyRamblerBridge.State.RECORDING_TAP || state == WiskeyRamblerBridge.State.RECORDING_HOLD) ? 0.35f : 1.0f);
+        float logoAlpha = (state == WiskeyRamblerBridge.State.RECORDING_TAP || state == WiskeyRamblerBridge.State.RECORDING_HOLD) ? 0.35f : 1.0f;
+        drawLogo(canvas, logoBounds, logoAlpha);
 
-        // 3. Draw State-Specific Elements
-        if (state == WiskeyRamblerBridge.State.RECORDING_TAP || state == WiskeyRamblerBridge.State.RECORDING_HOLD) {
-            // Draw Equalizer over/in center of bubble
+        // 3. Ambient Wave Lines (IDLE state)
+        if (state == WiskeyRamblerBridge.State.IDLE) {
+            drawAmbientWaves(canvas, bubbleBounds);
+        }
+
+        // 4. Draw State-Specific Overlays & Pills
+        if (state == WiskeyRamblerBridge.State.RECORDING_HOLD) {
+            // Draw Equalizer over center of bubble
             drawEqualizer(canvas, bubbleBounds.centerX(), bubbleBounds.centerY());
             // Draw "Listening…" status pill to the right
             drawStatusPill(canvas, baseSize + dp(8), dp(8), w - dp(8), baseSize - dp(8), "Listening…", 0xFFFFFFFF);
+        } else if (state == WiskeyRamblerBridge.State.RECORDING_TAP) {
+            // Draw 3-part monochrome pill: [ X ] [ Equalizer + Listening… ] [ ✓ ]
+            drawTapRecordingPill(canvas, baseSize + dp(8), dp(4), w - dp(4), h - dp(4));
         } else if (state == WiskeyRamblerBridge.State.PROCESSING) {
             // Draw "Processing…" status pill to the right
             drawStatusPill(canvas, baseSize + dp(8), dp(8), w - dp(8), baseSize - dp(8), "Processing…", 0xFF8E8E93);
         } else if (state == WiskeyRamblerBridge.State.REVIEW) {
             // Draw Review card to the right
             drawReviewCard(canvas, baseSize + dp(8), dp(2), w - dp(2), h - dp(2));
+        }
+    }
+
+    private void drawAmbientWaves(Canvas canvas, RectF bounds) {
+        Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        wavePaint.setStyle(Paint.Style.STROKE);
+        wavePaint.setStrokeWidth(dp(1.2f));
+        wavePaint.setColor(0x33FFFFFF);
+        wavePaint.setStrokeCap(Paint.Cap.ROUND);
+
+        float cx = bounds.centerX();
+        float cy = bounds.centerY();
+        float width = bounds.width() * 0.60f;
+        float startX = cx - width / 2.0f;
+        float endX = cx + width / 2.0f;
+
+        for (int i = -1; i <= 1; i++) {
+            Path path = new Path();
+            float yOffset = i * dp(3.2f);
+            float phaseOffset = i * 0.75f;
+            float amp = dp(2.0f);
+            boolean first = true;
+            for (float x = startX; x <= endX; x += dp(1.5f)) {
+                float progress = (x - startX) / width;
+                float envelope = (float) Math.sin(progress * Math.PI);
+                float y = cy + yOffset + amp * envelope * (float) Math.sin(progress * 2.5 * Math.PI + ambientPhase + phaseOffset);
+                if (first) {
+                    path.moveTo(x, y);
+                    first = false;
+                } else {
+                    path.lineTo(x, y);
+                }
+            }
+            canvas.drawPath(path, wavePaint);
         }
     }
 
@@ -293,19 +485,28 @@ public final class WisBubbleView extends View {
     }
 
     private void drawEqualizer(Canvas canvas, float cx, float cy) {
-        float barWidth = dp(2.5f);
-        float spacing = dp(3.0f);
-        float h1 = dp(12) * pulseScale;
-        float h2 = dp(18) * (2.1f - pulseScale);
-        float h3 = dp(10) * pulseScale;
+        int barCount = 7;
+        float barWidth = dp(2.2f);
+        float spacing = dp(2.6f);
+        float totalWidth = barCount * barWidth + (barCount - 1) * spacing;
+        float startX = cx - totalWidth / 2.0f;
 
         Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         eqPaint.setStyle(Paint.Style.FILL);
         eqPaint.setColor(0xFFFFFFFF); // Crisp white (monochrome)
 
-        canvas.drawRoundRect(cx - spacing - barWidth * 1.5f, cy - h1 / 2, cx - spacing - barWidth * 0.5f, cy + h1 / 2, dp(1.5f), dp(1.5f), eqPaint);
-        canvas.drawRoundRect(cx - barWidth / 2, cy - h2 / 2, cx + barWidth / 2, cy + h2 / 2, dp(1.5f), dp(1.5f), eqPaint);
-        canvas.drawRoundRect(cx + spacing + barWidth * 0.5f, cy - h3 / 2, cx + spacing + barWidth * 1.5f, cy + h3 / 2, dp(1.5f), dp(1.5f), eqPaint);
+        float baseHeight = dp(3.5f);
+        float maxAdditionalHeight = dp(16f);
+        float[] multipliers = {0.45f, 0.75f, 1.15f, 1.40f, 1.15f, 0.75f, 0.45f};
+
+        for (int i = 0; i < barCount; i++) {
+            float x = startX + i * (barWidth + spacing);
+            float level = Math.max(0.08f, currentAudioLevel);
+            float h = baseHeight + maxAdditionalHeight * level * multipliers[i];
+            float top = cy - h / 2.0f;
+            float bottom = cy + h / 2.0f;
+            canvas.drawRoundRect(x, top, x + barWidth, bottom, barWidth / 2.0f, barWidth / 2.0f, eqPaint);
+        }
     }
 
     private void drawStatusPill(Canvas canvas, float left, float top, float right, float bottom, String text, int dotColor) {
@@ -329,6 +530,44 @@ public final class WisBubbleView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textY = statusBounds.centerY() - (fm.ascent + fm.descent) / 2;
         canvas.drawText(text, textX, textY, textPaint);
+    }
+
+    private void drawTapRecordingPill(Canvas canvas, float left, float top, float right, float bottom) {
+        tapPillBounds.set(left, top, right, bottom);
+        cardPaint.setColor(0xF01C1C1E);
+        float pillRadius = tapPillBounds.height() / 2.0f;
+        canvas.drawRoundRect(tapPillBounds, pillRadius, pillRadius, cardPaint);
+        strokePaint.setColor(0x33FFFFFF);
+        canvas.drawRoundRect(tapPillBounds, pillRadius, pillRadius, strokePaint);
+
+        float btnSize = dp(32);
+        float centerY = tapPillBounds.centerY();
+
+        // 1. Left Button: [ X ] (Cancel / Cut)
+        float cutLeft = tapPillBounds.left + dp(6);
+        cutButtonRect.set(cutLeft, centerY - btnSize / 2.0f, cutLeft + btnSize, centerY + btnSize / 2.0f);
+        btnPaint.setColor(0xFF2C2C2E);
+        canvas.drawRoundRect(cutButtonRect, btnSize / 2.0f, btnSize / 2.0f, btnPaint);
+
+        btnTextPaint.setColor(0xFF8E8E93); // Muted grey
+        btnTextPaint.setTextSize(dp(13));
+        Paint.FontMetrics bfm = btnTextPaint.getFontMetrics();
+        float bTextY = cutButtonRect.centerY() - (bfm.ascent + bfm.descent) / 2;
+        canvas.drawText("✕", cutButtonRect.centerX(), bTextY, btnTextPaint);
+
+        // 2. Right Button: [ ✓ ] (Confirm / Yes / Inject)
+        float yesRight = tapPillBounds.right - dp(6);
+        yesButtonRect.set(yesRight - btnSize, centerY - btnSize / 2.0f, yesRight, centerY + btnSize / 2.0f);
+        btnPaint.setColor(0xFFFFFFFF); // Crisp white
+        canvas.drawRoundRect(yesButtonRect, btnSize / 2.0f, btnSize / 2.0f, btnPaint);
+
+        btnTextPaint.setColor(Color.BLACK);
+        btnTextPaint.setTextSize(dp(13));
+        canvas.drawText("✓", yesButtonRect.centerX(), bTextY, btnTextPaint);
+
+        // 3. Center Waveform & "Listening…"
+        float centerAreaX = (cutButtonRect.right + yesButtonRect.left) / 2.0f;
+        drawEqualizer(canvas, centerAreaX, centerY);
     }
 
     private void drawReviewCard(Canvas canvas, float left, float top, float right, float bottom) {
@@ -362,6 +601,7 @@ public final class WisBubbleView extends View {
         btnPaint.setColor(0xFF2C2C2E);
         canvas.drawRoundRect(cutButtonRect, dp(8), dp(8), btnPaint);
         btnTextPaint.setColor(0xFF8E8E93); // Muted grey (monochrome)
+        btnTextPaint.setTextSize(dp(12));
         Paint.FontMetrics bfm = btnTextPaint.getFontMetrics();
         float bTextY = cutButtonRect.centerY() - (bfm.ascent + bfm.descent) / 2;
         canvas.drawText("Cut", cutButtonRect.centerX(), bTextY, btnTextPaint);
@@ -371,6 +611,7 @@ public final class WisBubbleView extends View {
         btnPaint.setColor(0xFFFFFFFF); // Crisp white (monochrome)
         canvas.drawRoundRect(yesButtonRect, dp(8), dp(8), btnPaint);
         btnTextPaint.setColor(Color.BLACK);
+        btnTextPaint.setTextSize(dp(12));
         canvas.drawText("Yes", yesButtonRect.centerX(), bTextY, btnTextPaint);
     }
 
@@ -386,7 +627,7 @@ public final class WisBubbleView extends View {
 
         // External Physical Mouse Interaction:
         // Right-click = Yes/Confirm (in REVIEW) or Done (in RECORDING)
-        // Left-click on Cut = Discard
+        // Left-click on Cut/X = Discard
         if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
             int buttonState = event.getButtonState();
             if (st == WiskeyRamblerBridge.State.REVIEW) {
@@ -403,14 +644,12 @@ public final class WisBubbleView extends View {
             } else if (st == WiskeyRamblerBridge.State.RECORDING_TAP || st == WiskeyRamblerBridge.State.RECORDING_HOLD) {
                 if (buttonState == MotionEvent.BUTTON_SECONDARY) {
                     isHolding = false;
-                    stopPulsing();
                     bridge.finalizeSession(getContext(), 0);
                     notifyShapeChanged();
                     return true;
                 }
-                if (buttonState == MotionEvent.BUTTON_PRIMARY) {
+                if (buttonState == MotionEvent.BUTTON_PRIMARY && cutButtonRect.contains(x, y)) {
                     isHolding = false;
-                    stopPulsing();
                     bridge.cancelSession(getContext(), 0);
                     notifyShapeChanged();
                     return true;
@@ -426,7 +665,7 @@ public final class WisBubbleView extends View {
                 lastTouchY = rawY;
                 isDragging = false;
                 isHolding = false;
-                touchDownTime = System.currentTimeMillis();
+                touchDownTime = SystemClock.uptimeMillis();
 
                 // If in REVIEW state, check if tapping Cut or Yes directly
                 if (st == WiskeyRamblerBridge.State.REVIEW) {
@@ -439,6 +678,22 @@ public final class WisBubbleView extends View {
                     if (yesButtonRect.contains(x, y)) {
                         WiskeyHapticFeedback.confirmation(getContext());
                         bridge.confirmReview(getContext());
+                        notifyShapeChanged();
+                        return true;
+                    }
+                }
+
+                // If in RECORDING_TAP state, check tapping [ X ] or [ ✓ ]
+                if (st == WiskeyRamblerBridge.State.RECORDING_TAP) {
+                    if (cutButtonRect.contains(x, y)) {
+                        WiskeyHapticFeedback.rejection(getContext());
+                        bridge.cancelSession(getContext(), 0);
+                        notifyShapeChanged();
+                        return true;
+                    }
+                    if (yesButtonRect.contains(x, y)) {
+                        WiskeyHapticFeedback.confirmation(getContext());
+                        bridge.finalizeSession(getContext(), 0);
                         notifyShapeChanged();
                         return true;
                     }
@@ -479,15 +734,31 @@ public final class WisBubbleView extends View {
                     return true;
                 }
 
+                // Press-and-Hold release
                 if (isHolding) {
                     isHolding = false;
-                    stopPulsing();
                     bridge.finalizeSession(getContext(), 0);
                     notifyShapeChanged();
                     return true;
                 }
 
-                // Handle review taps on up
+                // Tap interactions during RECORDING_TAP
+                if (st == WiskeyRamblerBridge.State.RECORDING_TAP) {
+                    if (cutButtonRect.contains(x, y)) {
+                        WiskeyHapticFeedback.rejection(getContext());
+                        bridge.cancelSession(getContext(), 0);
+                        notifyShapeChanged();
+                        return true;
+                    }
+                    if (yesButtonRect.contains(x, y) || tapPillBounds.contains(x, y) || bubbleBounds.contains(x, y)) {
+                        WiskeyHapticFeedback.confirmation(getContext());
+                        bridge.finalizeSession(getContext(), 0);
+                        notifyShapeChanged();
+                        return true;
+                    }
+                }
+
+                // Review state clicks
                 if (st == WiskeyRamblerBridge.State.REVIEW) {
                     if (cutButtonRect.contains(x, y)) {
                         WiskeyHapticFeedback.rejection(getContext());
@@ -503,8 +774,12 @@ public final class WisBubbleView extends View {
                     }
                 }
 
-                handleTap(x, y);
-                return true;
+                // Normal tap in IDLE
+                if (st == WiskeyRamblerBridge.State.IDLE) {
+                    handleTap(x, y);
+                    return true;
+                }
+                break;
         }
         return super.onTouchEvent(event);
     }
@@ -518,7 +793,6 @@ public final class WisBubbleView extends View {
                 }
                 isHolding = true;
                 WiskeyRamblerBridge.getInstance().startHoldSession(getContext(), null);
-                startPulsing();
                 notifyShapeChanged();
             }
         }
@@ -533,10 +807,8 @@ public final class WisBubbleView extends View {
                 return;
             }
             bridge.startTapSession(getContext(), null);
-            startPulsing();
         } else if (state == WiskeyRamblerBridge.State.RECORDING_TAP) {
             bridge.finalizeSession(getContext(), 0);
-            stopPulsing();
         }
         notifyShapeChanged();
     }
@@ -562,27 +834,6 @@ public final class WisBubbleView extends View {
             Log.e(TAG, "Failed to launch app details settings", t);
         }
         return false;
-    }
-
-    private void startPulsing() {
-        if (pulseAnimator != null) pulseAnimator.cancel();
-        pulseAnimator = ValueAnimator.ofFloat(0.85f, 1.25f);
-        pulseAnimator.setDuration(600);
-        pulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
-        pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        pulseAnimator.addUpdateListener(animation -> {
-            pulseScale = (Float) animation.getAnimatedValue();
-            invalidate();
-        });
-        pulseAnimator.start();
-    }
-
-    private void stopPulsing() {
-        if (pulseAnimator != null) {
-            pulseAnimator.cancel();
-            pulseAnimator = null;
-        }
-        pulseScale = 1.0f;
     }
 
     private int dp(float value) {

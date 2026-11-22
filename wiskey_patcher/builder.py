@@ -243,6 +243,16 @@ class Builder:
                 # Inject updated binary AndroidManifest.xml
                 zout.writestr("AndroidManifest.xml", binary_manifest)
 
+                # Inject Wiskey asset icons (90893.png and app_icon.png)
+                asset_90893 = os.path.join(self.workspace_root, "90893.png")
+                if not os.path.exists(asset_90893):
+                    asset_90893 = os.path.join(self.workspace_root, "assets", "app_icon.png")
+                if os.path.exists(asset_90893):
+                    with open(asset_90893, "rb") as f_asset:
+                        asset_data = f_asset.read()
+                        zout.writestr("assets/90893.png", asset_data)
+                        zout.writestr("assets/app_icon.png", asset_data)
+
         out_size = os.path.getsize(output_raw_apk)
         print_success(f"Intermediate APK assembled: {output_raw_apk} ({out_size:,} bytes)")
         print_info(f"Processed {total_entries} archive entries (stripped {skipped_sigs} signatures, injected {updated_icons} Wiskey icons)")

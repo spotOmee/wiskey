@@ -75,6 +75,7 @@ public final class WiskeyRamblerBridge {
     private String selectedTextContext = "";
     private String pendingTranscript = null;
     private Context appContext;
+    private boolean isHoldMode = false;
 
     private WiskeyRamblerBridge() {
     }
@@ -138,12 +139,36 @@ public final class WiskeyRamblerBridge {
         }
     }
 
+    public synchronized String getActivePackageName() {
+        return activePackageName != null ? activePackageName : "";
+    }
+
     public synchronized long startTapSession(Context context, SessionCallback callback) {
+        this.isHoldMode = false;
         return startSessionInternal(context, callback, State.RECORDING_TAP);
     }
 
     public synchronized long startHoldSession(Context context, SessionCallback callback) {
+        this.isHoldMode = true;
         return startSessionInternal(context, callback, State.RECORDING_HOLD);
+    }
+
+    public boolean isHoldMode() {
+        return isHoldMode;
+    }
+
+    public void notifyRms(final float rmsDb) {
+        mainHandler.post(() -> {
+            if (activeCallback != null) {
+                activeCallback.onRmsChanged(rmsDb);
+            }
+            for (SessionCallback cb : sessionCallbacks) {
+                try {
+                    cb.onRmsChanged(rmsDb);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
     }
 
     private long startSessionInternal(Context context, SessionCallback callback, State recordingState) {
@@ -254,15 +279,20 @@ public final class WiskeyRamblerBridge {
         String textToInject = (spanText != null && !spanText.isEmpty()) ? spanText : transcript;
         if (textToInject != null && !textToInject.trim().isEmpty()) {
             this.pendingTranscript = textToInject;
-            currentState = State.REVIEW;
-            notifyState(State.REVIEW);
-            if (activeCallback != null) {
-                activeCallback.onTranscriptReady(textToInject);
-            }
-            for (SessionCallback cb : sessionCallbacks) {
-                try {
-                    cb.onTranscriptReady(textToInject);
-                } catch (Throwable ignored) {
+            if (isHoldMode) {
+                // Press-and-Hold Mode: directly injects transcribed text into active field and collapses to idle!
+                injectTranscript(appContext, currentSessionId, textToInject);
+            } else {
+                currentState = State.REVIEW;
+                notifyState(State.REVIEW);
+                if (activeCallback != null) {
+                    activeCallback.onTranscriptReady(textToInject);
+                }
+                for (SessionCallback cb : sessionCallbacks) {
+                    try {
+                        cb.onTranscriptReady(textToInject);
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
         } else {

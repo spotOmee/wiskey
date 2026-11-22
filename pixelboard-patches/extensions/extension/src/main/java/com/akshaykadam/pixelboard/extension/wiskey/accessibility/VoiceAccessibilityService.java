@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
 
+import com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService;
 import com.akshaykadam.pixelboard.extension.wiskey.rambler.WiskeyRamblerBridge;
 import com.akshaykadam.pixelboard.extension.wiskey.theme.WiskeyThemeManager;
 
@@ -195,6 +196,7 @@ public final class VoiceAccessibilityService extends AccessibilityService {
                 currentWindowId = event.getWindowId();
                 WiskeyRamblerBridge.getInstance().updateForegroundApp(currentPackageName, currentClassName);
             }
+            checkFocusAndNotifyBubble(event);
         } else if (eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
             if (WiskeyThemeManager.isTextSelectionEnabled(this)) {
                 try {
@@ -219,6 +221,29 @@ public final class VoiceAccessibilityService extends AccessibilityService {
                 }
             }
         }
+    }
+
+    private void checkFocusAndNotifyBubble(AccessibilityEvent event) {
+        boolean hasEditableFocus = false;
+        try {
+            AccessibilityNodeInfo source = event.getSource();
+            if (source != null) {
+                if (source.isFocused() && source.isEditable() && !source.isPassword() && !isPasswordInputType(source.getInputType())) {
+                    hasEditableFocus = true;
+                }
+            }
+            if (!hasEditableFocus) {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null) {
+                    AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                    if (focused != null && focused.isEditable() && !focused.isPassword() && !isPasswordInputType(focused.getInputType())) {
+                        hasEditableFocus = true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        WisBubbleService.onFocusChanged(hasEditableFocus);
     }
 
     @Override

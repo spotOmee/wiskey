@@ -61,6 +61,17 @@ public final class WisBubbleService extends Service {
         }
     }
 
+    public static void onFocusChanged(boolean hasEditableFocus) {
+        WisBubbleService s = instance;
+        if (s != null && s.bubbleView != null && WiskeyThemeManager.isBubbleEnabled(s)) {
+            s.handler.post(() -> {
+                if (s.bubbleView != null) {
+                    s.bubbleView.onEditableFocusChanged(hasEditableFocus);
+                }
+            });
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -185,9 +196,16 @@ public final class WisBubbleService extends Service {
                 @Override
                 public void onShapeChanged() {
                     if (params != null && bubbleView != null && windowManager != null) {
-                        try {
-                            windowManager.updateViewLayout(bubbleView, params);
-                        } catch (Throwable ignored) {
+                        int w = bubbleView.getMeasuredWidth();
+                        int h = bubbleView.getMeasuredHeight();
+                        if (w <= 0) w = dp(WiskeyThemeManager.getBubbleSizeDp(WisBubbleService.this));
+                        if (h <= 0) h = w;
+
+                        WiskeyRamblerBridge.State state = WiskeyRamblerBridge.getInstance().getCurrentState();
+                        if (state == WiskeyRamblerBridge.State.IDLE) {
+                            resetRestingPosition(w, h);
+                        } else {
+                            clampAndShiftForState(w, h);
                         }
                     }
                 }
@@ -197,6 +215,49 @@ public final class WisBubbleService extends Service {
             Log.i(TAG, "Floating WIS bubble attached to window manager at: " + params.x + ", " + params.y);
         } catch (Throwable t) {
             Log.e(TAG, "Failed to add floating bubble overlay", t);
+        }
+    }
+
+    public void clampAndShiftForState(int expandedWidth, int expandedHeight) {
+        if (params == null || windowManager == null || bubbleView == null) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int safeMargin = dp(12);
+
+        // Clamping against display edges so no button or pill ever clips off-screen
+        if (params.x + expandedWidth > dm.widthPixels - safeMargin) {
+            params.x = Math.max(safeMargin, dm.widthPixels - safeMargin - expandedWidth);
+        }
+        if (params.x < safeMargin) {
+            params.x = safeMargin;
+        }
+        if (params.y + expandedHeight > dm.heightPixels - safeMargin) {
+            params.y = Math.max(safeMargin, dm.heightPixels - safeMargin - expandedHeight);
+        }
+        if (params.y < safeMargin) {
+            params.y = safeMargin;
+        }
+
+        try {
+            windowManager.updateViewLayout(bubbleView, params);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void resetRestingPosition(int idleWidth, int idleHeight) {
+        if (params == null || windowManager == null || bubbleView == null) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int safeMargin = dp(12);
+        float storedX = WiskeyThemeManager.getBubblePositionX(this, -1f);
+        if (storedX >= 0) {
+            params.x = Math.max(safeMargin, Math.min((int) storedX, dm.widthPixels - safeMargin - idleWidth));
+        }
+        float storedY = WiskeyThemeManager.getBubblePositionY(this, -1f);
+        if (storedY >= 0) {
+            params.y = Math.max(safeMargin, Math.min((int) storedY, dm.heightPixels - safeMargin - idleHeight));
+        }
+        try {
+            windowManager.updateViewLayout(bubbleView, params);
+        } catch (Throwable ignored) {
         }
     }
 
