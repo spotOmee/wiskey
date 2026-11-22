@@ -18,6 +18,8 @@ import os
 import sys
 import unittest
 import zipfile
+import tempfile
+import subprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -290,7 +292,7 @@ class WisAcceptanceTest(unittest.TestCase):
     # =========================================================================
 
     def test_16_binary_xml_settings_whisper_placement(self):
-        """Verify patch_binary_settings_xml relocates Whisper next to Voice typing and removes pixelboard_updates_entry."""
+        """Verify patch_binary_settings_xml places Whisper at top of list (above Languages), adds NEW badge, and removes pixelboard_updates_entry."""
         base_apk = os.path.join(REPO_ROOT, "backups/pixelboard_baseline/PixelBoard-1.3.5.apk")
         with zipfile.ZipFile(base_apk) as z:
             b_o = z.read("res/B_o.xml")
@@ -300,7 +302,39 @@ class WisAcceptanceTest(unittest.TestCase):
         patched_ieh = patch_binary_settings_xml(ieh)
 
         self.assertIn(b"Whisper", patched_b_o)
+        self.assertIn(b"NEW", patched_b_o)
         self.assertIn(b"Whisper", patched_ieh)
+        self.assertIn(b"NEW", patched_ieh)
+
+        # Verify element hierarchy using aapt dump xmltree
+        with tempfile.NamedTemporaryFile(suffix=".zip") as tf:
+            with zipfile.ZipFile(tf.name, "w") as z:
+                z.writestr("res/B_o.xml", patched_b_o)
+                z.writestr("res/IeH.xml", patched_ieh)
+
+            out_bo = subprocess.check_output(["aapt", "dump", "xmltree", tf.name, "res/B_o.xml"]).decode("utf-8")
+            out_ieh = subprocess.check_output(["aapt", "dump", "xmltree", tf.name, "res/IeH.xml"]).decode("utf-8")
+
+        # Confirm Whisper NEW entry is present and pixelboard_updates_entry is removed from XML tree
+        self.assertIn("Whisper  NEW", out_bo)
+        self.assertIn("Whisper  NEW", out_ieh)
+        self.assertNotIn("pixelboard_updates_entry", out_bo)
+        self.assertNotIn("pixelboard_updates_entry", out_ieh)
+
+        # Confirm Whisper is positioned before LanguageSettingFragment
+        whisper_pos = out_bo.find("Whisper  NEW")
+        lang_pos = out_bo.find("LanguageSettingFragment")
+        self.assertGreater(whisper_pos, -1, "Whisper entry must exist in res/B_o.xml")
+        self.assertGreater(lang_pos, -1, "LanguageSettingFragment must exist in res/B_o.xml")
+        self.assertLess(whisper_pos, lang_pos, "Whisper must be placed before LanguageSettingFragment")
+
+        # Confirm monochrome ic_gemini_sparkle icon (@0x7f080787)
+        self.assertIn("@0x7f080787", out_bo)
+        self.assertIn("@0x7f080787", out_ieh)
+
+        # Confirm targetPackage is com.mdhameeali.wiskey
+        self.assertIn('targetPackage(0x01010021)="com.mdhameeali.wiskey"', out_bo)
+        self.assertIn('targetPackage(0x01010021)="com.mdhameeali.wiskey"', out_ieh)
 
 
 if __name__ == "__main__":

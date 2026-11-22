@@ -1,8 +1,8 @@
 """
 Wiskey Patcher — Binary XML Settings Patcher
-Relocates Whisper (gboard_patches_entry) to Category 2 directly following Voice typing,
-updates its title to 'Whisper' and icon to ic_app (@mipmap/ic_app 0x7f110000),
-and removes pixelboard_updates_entry.
+Relocates Whisper (gboard_patches_entry) to the very top of the settings list (above Languages),
+updates its title to 'Whisper  NEW', sets icon to monochrome ic_gemini_sparkle (0x7f080787),
+updates intent targetPackage to 'com.mdhameeali.wiskey', and removes pixelboard_updates_entry.
 
 Author: MD Hamee Ali
 License: GNU General Public License v3.0 (GPL-3.0)
@@ -14,10 +14,10 @@ from typing import Dict, List, Optional, Tuple, Any
 
 def patch_binary_settings_xml(data: bytes) -> bytes:
     """
-    Parses Android binary XML (res/B_o.xml or res/IeH.xml), updates string pool with 'Whisper',
-    relocates gboard_patches_entry directly after VoiceSettingsFragment,
-    sets title to 'Whisper' and icon to 0x7f110000,
-    and removes pixelboard_updates_entry.
+    Parses Android binary XML (res/B_o.xml or res/IeH.xml), updates string pool with 'Whisper  NEW',
+    relocates gboard_patches_entry to the top of the list right above LanguageSettingFragment,
+    sets title to 'Whisper  NEW' and icon to 0x7f080787 (ic_gemini_sparkle monochrome icon),
+    updates intent targetPackage to com.mdhameeali.wiskey, and removes pixelboard_updates_entry.
     """
     if len(data) < 36:
         return data
@@ -62,12 +62,19 @@ def patch_binary_settings_xml(data: bytes) -> bytes:
             s = ""
         strings.append(s)
 
-    whisper_str = "Whisper"
+    whisper_str = "Whisper  NEW"
     if whisper_str in strings:
         whisper_idx = strings.index(whisper_str)
     else:
         whisper_idx = len(strings)
         strings.append(whisper_str)
+
+    target_pkg = "com.mdhameeali.wiskey"
+    if target_pkg in strings:
+        target_pkg_idx = strings.index(target_pkg)
+    else:
+        target_pkg_idx = len(strings)
+        strings.append(target_pkg)
 
     # Rebuild string pool chunk
     def build_sp(str_list: List[str], sp_flags: int) -> bytearray:
@@ -196,7 +203,7 @@ def patch_binary_settings_xml(data: bytes) -> bytes:
         if not ("Category" in get_tag_name(c["start"]) and len(c["children"]) == 0)
     ]
 
-    # Patch patches_elem: title = 'Whisper', icon = 0x7f110000 (@mipmap/ic_app)
+    # Patch patches_elem: title = 'Whisper  NEW', icon = 0x7f080787 (ic_gemini_sparkle monochrome icon)
     if patches_elem:
         ch0 = patches_elem["start"]
         line, comment, ns, name, attr_start, attr_sz, attr_cnt, id_idx, cl_idx, st_idx = struct.unpack(
@@ -209,27 +216,46 @@ def patch_binary_settings_xml(data: bytes) -> bytes:
             )
             attr_name = strings[aname] if aname < len(strings) else ""
             if attr_name == "icon":
-                # Set icon to 0x7f110000 (ic_app)
+                # Set icon to 0x7f080787 (ic_gemini_sparkle monochrome vector icon)
                 ch0["bytes"][a_off + 14] = 0x01
-                ch0["bytes"][a_off + 16 : a_off + 20] = struct.pack("<I", 0x7F110000)
+                ch0["bytes"][a_off + 16 : a_off + 20] = struct.pack("<I", 0x7F080787)
             elif attr_name == "title":
-                # Set title to whisper_idx
+                # Set title to whisper_idx ("Whisper  NEW")
                 ch0["bytes"][a_off + 8 : a_off + 12] = struct.pack("<I", whisper_idx)
                 ch0["bytes"][a_off + 14] = 0x03
                 ch0["bytes"][a_off + 16 : a_off + 20] = struct.pack("<I", whisper_idx)
 
-        # Insert patches_elem right after VoiceSettingsFragment
-        def insert_after_voice(parent_children: List[Dict[str, Any]]) -> bool:
+        # Update intent targetPackage to com.mdhameeali.wiskey
+        for child in patches_elem.get("children", []):
+            tag = get_tag_name(child["start"])
+            if tag == "intent":
+                i_start = child["start"]
+                _, _, _, _, _, _, i_attr_cnt, _, _, _ = struct.unpack("<IIIIHHHHHH", i_start["bytes"][8:36])
+                for i_a in range(i_attr_cnt):
+                    ia_off = 36 + i_a * 20
+                    _, ia_name, _, _, _, _, _ = struct.unpack("<IIIHBB I", i_start["bytes"][ia_off : ia_off + 20])
+                    ia_attr_name = strings[ia_name] if ia_name < len(strings) else ""
+                    if ia_attr_name == "targetPackage":
+                        i_start["bytes"][ia_off + 8 : ia_off + 12] = struct.pack("<I", target_pkg_idx)
+                        i_start["bytes"][ia_off + 14] = 0x03
+                        i_start["bytes"][ia_off + 16 : ia_off + 20] = struct.pack("<I", target_pkg_idx)
+
+        # Relocate patches_elem right before LanguageSettingFragment (top of the list, above Languages)
+        def insert_before_languages(parent_children: List[Dict[str, Any]]) -> bool:
             for i, child in enumerate(parent_children):
                 f_type, f_data, f_str = get_attr_raw_val(child["start"], "fragment")
-                if f_str and "VoiceSettingsFragment" in f_str:
-                    parent_children.insert(i + 1, patches_elem)
+                if f_str and "LanguageSettingFragment" in f_str:
+                    parent_children.insert(i, patches_elem)
                     return True
-                if insert_after_voice(child["children"]):
+                if insert_before_languages(child["children"]):
                     return True
             return False
 
-        insert_after_voice(root["children"])
+        if not insert_before_languages(root["children"]):
+            if root["children"] and "Category" in get_tag_name(root["children"][0]["start"]):
+                root["children"][0]["children"].insert(0, patches_elem)
+            else:
+                root["children"].insert(0, patches_elem)
 
     def serialize_elem(elem: Dict[str, Any]) -> bytearray:
         b = bytearray()
