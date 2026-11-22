@@ -53,9 +53,9 @@ class WisAcceptanceTest(unittest.TestCase):
         self.assertNotIn("buildKeyDashboard", content, "KEY tab must be eradicated")
         self.assertNotIn("Hardware Modifier Strip", content, "Modifier strip must be eradicated from settings")
 
-        # Must contain Header with Whisper and subtle New label
-        self.assertIn("Whisper", content)
-        self.assertIn("New", content)
+        # Must contain Header with WISPER and subtle NEW label
+        self.assertIn("WISPER", content)
+        self.assertIn("NEW", content)
 
         # Must contain the 8 requested controls in order
         self.assertIn("masterBubbleSwitch", content, "Control A: Bubble switch must exist")
@@ -301,9 +301,9 @@ class WisAcceptanceTest(unittest.TestCase):
         patched_b_o = patch_binary_settings_xml(b_o)
         patched_ieh = patch_binary_settings_xml(ieh)
 
-        self.assertIn(b"Whisper", patched_b_o)
+        self.assertIn(b"WISPER", patched_b_o)
         self.assertIn(b"NEW", patched_b_o)
-        self.assertIn(b"Whisper", patched_ieh)
+        self.assertIn(b"WISPER", patched_ieh)
         self.assertIn(b"NEW", patched_ieh)
 
         # Verify element hierarchy using aapt dump xmltree
@@ -315,18 +315,18 @@ class WisAcceptanceTest(unittest.TestCase):
             out_bo = subprocess.check_output(["aapt", "dump", "xmltree", tf.name, "res/B_o.xml"]).decode("utf-8")
             out_ieh = subprocess.check_output(["aapt", "dump", "xmltree", tf.name, "res/IeH.xml"]).decode("utf-8")
 
-        # Confirm Whisper NEW entry is present and pixelboard_updates_entry is removed from XML tree
-        self.assertIn('title(0x010101e1)="Whisper  NEW"', out_bo)
-        self.assertIn('title(0x010101e1)="Whisper  NEW"', out_ieh)
+        # Confirm WISPER NEW entry is present and pixelboard_updates_entry is removed from XML tree
+        self.assertIn('title(0x010101e1)="WISPER  NEW"', out_bo)
+        self.assertIn('title(0x010101e1)="WISPER  NEW"', out_ieh)
         self.assertNotIn("pixelboard_updates_entry", out_bo)
         self.assertNotIn("pixelboard_updates_entry", out_ieh)
 
-        # Confirm Whisper is positioned before LanguageSettingFragment
-        whisper_pos = out_bo.find("Whisper  NEW")
+        # Confirm WISPER is positioned before LanguageSettingFragment
+        whisper_pos = out_bo.find("WISPER  NEW")
         lang_pos = out_bo.find("LanguageSettingFragment")
-        self.assertGreater(whisper_pos, -1, "Whisper entry must exist in res/B_o.xml")
+        self.assertGreater(whisper_pos, -1, "WISPER entry must exist in res/B_o.xml")
         self.assertGreater(lang_pos, -1, "LanguageSettingFragment must exist in res/B_o.xml")
-        self.assertLess(whisper_pos, lang_pos, "Whisper must be placed before LanguageSettingFragment")
+        self.assertLess(whisper_pos, lang_pos, "WISPER must be placed before LanguageSettingFragment")
 
         # Confirm monochrome ic_gemini_sparkle icon (@0x7f080787)
         self.assertIn("@0x7f080787", out_bo)

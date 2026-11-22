@@ -1778,7 +1778,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         backParams.setMarginStart(dp(4));
 
         toolbarTitleView = new TextView(this);
-        toolbarTitleView.setText("Whisper");
+        toolbarTitleView.setText("WISPER");
         toolbarTitleView.setTextColor(palette.textPrimary);
         toolbarTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         toolbarTitleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));

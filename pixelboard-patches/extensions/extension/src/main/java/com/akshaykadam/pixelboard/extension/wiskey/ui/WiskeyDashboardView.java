@@ -113,18 +113,16 @@ public final class WiskeyDashboardView extends FrameLayout {
         content.setPadding(dp(16), dp(12), dp(16), dp(32));
         content.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        // 1. Header: Whisper with subtle small grey "New" label
+        // 1. Header: WISPER with subtle small muted grey "NEW" label
         content.addView(buildHeader());
         content.addView(buildSpacing(16));
 
         // 2. Control A: Bubble Switch
         content.addView(buildBubbleSwitchRow());
-        content.addView(buildSpacing(8));
 
         // 3. Control B: Permission Rows (Display over other apps, Accessibility, Battery optimisation)
         permissionRowsContainer = buildPermissionRows();
         content.addView(permissionRowsContainer);
-        content.addView(buildSpacing(16));
 
         // 4. Control C: Opacity Slider
         content.addView(buildOpacitySlider());
@@ -155,7 +153,7 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     // =========================================================================
-    // Header: Whisper + subtle small grey "New" label
+    // Header: WISPER + subtle small grey "NEW" badge
     // =========================================================================
 
     private View buildHeader() {
@@ -165,17 +163,22 @@ public final class WiskeyDashboardView extends FrameLayout {
         headerLayout.setPadding(0, dp(4), 0, dp(8));
 
         TextView titleView = new TextView(activity);
-        titleView.setText("Whisper");
+        titleView.setText("WISPER");
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleView.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         TextView newLabel = new TextView(activity);
-        newLabel.setText("New");
-        newLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        newLabel.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        newLabel.setTextColor(0xFF8E8E93); // Subtle small grey
-        newLabel.setPadding(dp(8), dp(2), dp(8), dp(2));
+        newLabel.setText("NEW");
+        newLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        newLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        newLabel.setTextColor(0xFF8E8E93); // Subtle small muted grey
+
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setColor(0x228E8E93);
+        badgeBg.setCornerRadius(dp(4));
+        newLabel.setBackground(badgeBg);
+        newLabel.setPadding(dp(6), dp(2), dp(6), dp(2));
 
         LinearLayout.LayoutParams newParams = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -196,6 +199,7 @@ public final class WiskeyDashboardView extends FrameLayout {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        row.setSoundEffectsEnabled(false);
 
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
@@ -209,15 +213,19 @@ public final class WiskeyDashboardView extends FrameLayout {
         label.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         masterBubbleSwitch = new Switch(activity);
+        styleSwitch(masterBubbleSwitch);
         boolean isEnabled = WiskeyThemeManager.isBubbleEnabled(activity);
         masterBubbleSwitch.setChecked(isEnabled);
 
         masterBubbleSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             WiskeyHapticFeedback.selectionTick(activity);
             WiskeyThemeManager.setBubbleEnabled(activity, isChecked);
+            updatePermissionRowsVisibility(isChecked, true);
             if (isChecked) {
                 // If permissions are ready, start service; otherwise guide user
                 if (hasRequiredPermissions()) {
+                    startBubbleService();
+                } else if (checkOverlayPermission()) {
                     startBubbleService();
                 }
             } else {
@@ -270,7 +278,50 @@ public final class WiskeyDashboardView extends FrameLayout {
         );
         container.addView(batteryRow);
 
+        LinearLayout.LayoutParams permParams = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        permParams.topMargin = dp(8);
+        permParams.bottomMargin = dp(16);
+        container.setLayoutParams(permParams);
+
+        boolean isBubbleOn = WiskeyThemeManager.isBubbleEnabled(activity);
+        container.setVisibility(isBubbleOn ? View.VISIBLE : View.GONE);
+        container.setAlpha(isBubbleOn ? 1.0f : 0.0f);
+
         return container;
+    }
+
+    private void updatePermissionRowsVisibility(boolean show, boolean animate) {
+        if (permissionRowsContainer == null) return;
+        if (!animate) {
+            permissionRowsContainer.setVisibility(show ? View.VISIBLE : View.GONE);
+            permissionRowsContainer.setAlpha(show ? 1f : 0f);
+            permissionRowsContainer.setTranslationY(0f);
+            return;
+        }
+        if (show) {
+            permissionRowsContainer.setVisibility(View.VISIBLE);
+            permissionRowsContainer.setAlpha(0f);
+            permissionRowsContainer.setTranslationY(-dp(16));
+            permissionRowsContainer.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(280)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .setListener(null)
+                    .start();
+        } else {
+            permissionRowsContainer.animate()
+                    .alpha(0f)
+                    .translationY(-dp(16))
+                    .setDuration(220)
+                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        permissionRowsContainer.setVisibility(View.GONE);
+                        permissionRowsContainer.setTranslationY(0f);
+                    })
+                    .start();
+        }
     }
 
     private View createPermissionRow(String title, OnClickListener onClick, LabelReceiver receiver) {
@@ -278,6 +329,7 @@ public final class WiskeyDashboardView extends FrameLayout {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setSoundEffectsEnabled(false);
         row.setOnClickListener(v -> {
             WiskeyHapticFeedback.selectionTick(activity);
             onClick.onClick(v);
@@ -289,8 +341,14 @@ public final class WiskeyDashboardView extends FrameLayout {
         titleView.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         TextView statusView = new TextView(activity);
-        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        statusView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        statusView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        statusView.setGravity(Gravity.CENTER);
+        statusView.setSoundEffectsEnabled(false);
+        statusView.setOnClickListener(v -> {
+            WiskeyHapticFeedback.selectionTick(activity);
+            onClick.onClick(v);
+        });
         receiver.receive(statusView);
 
         row.addView(titleView, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f));
@@ -323,23 +381,25 @@ public final class WiskeyDashboardView extends FrameLayout {
         bg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
         card.setBackground(bg);
 
-        TextView label = new TextView(activity);
-        label.setText("Opacity");
+        float currentOpacity = WiskeyThemeManager.getBubbleOpacity(activity);
+        final TextView label = new TextView(activity);
+        label.setText("Opacity (" + Math.round(currentOpacity * 100) + "%)");
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         opacitySeekBar = new SeekBar(activity);
         opacitySeekBar.setMax(75); // 0 to 75 corresponds to 25% to 100%
-        float currentOpacity = WiskeyThemeManager.getBubbleOpacity(activity);
         int progress = Math.max(0, Math.min(75, Math.round((currentOpacity - 0.25f) * 100)));
         opacitySeekBar.setProgress(progress);
+        styleSeekBar(opacitySeekBar);
 
         opacitySeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                float opacity = 0.25f + (progress / 100.0f);
+                label.setText("Opacity (" + Math.round(opacity * 100) + "%)");
                 if (fromUser) {
-                    float opacity = 0.25f + (progress / 100.0f);
                     WiskeyThemeManager.setBubbleOpacity(activity, opacity);
                 }
             }
@@ -371,23 +431,25 @@ public final class WiskeyDashboardView extends FrameLayout {
         bg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
         card.setBackground(bg);
 
-        TextView label = new TextView(activity);
-        label.setText("Size");
+        float currentSize = WiskeyThemeManager.getBubbleSizeDp(activity);
+        final TextView label = new TextView(activity);
+        label.setText("Size (" + Math.round(currentSize) + " dp)");
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         sizeSeekBar = new SeekBar(activity);
         sizeSeekBar.setMax(32); // 0 to 32 corresponds to 40dp to 72dp
-        float currentSize = WiskeyThemeManager.getBubbleSizeDp(activity);
         int progress = Math.max(0, Math.min(32, Math.round(currentSize - 40.0f)));
         sizeSeekBar.setProgress(progress);
+        styleSeekBar(sizeSeekBar);
 
         sizeSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                float sizeDp = 40.0f + progress;
+                label.setText("Size (" + Math.round(sizeDp) + " dp)");
                 if (fromUser) {
-                    float sizeDp = 40.0f + progress;
                     WiskeyThemeManager.setBubbleSizeDp(activity, sizeDp);
                 }
             }
@@ -419,20 +481,22 @@ public final class WiskeyDashboardView extends FrameLayout {
         bg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
         card.setBackground(bg);
 
-        TextView label = new TextView(activity);
-        label.setText("Shape");
+        int currentRounding = WiskeyThemeManager.getBubbleShapeRounding(activity);
+        final TextView label = new TextView(activity);
+        label.setText("Shape (" + (currentRounding < 25 ? "Squircle" : (currentRounding > 75 ? "Circle" : "Rounded")) + ")");
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         shapeSeekBar = new SeekBar(activity);
         shapeSeekBar.setMax(100); // 0% = Square/Squircle, 100% = Full Circle
-        int currentRounding = WiskeyThemeManager.getBubbleShapeRounding(activity);
         shapeSeekBar.setProgress(currentRounding);
+        styleSeekBar(shapeSeekBar);
 
         shapeSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                label.setText("Shape (" + (progress < 25 ? "Squircle" : (progress > 75 ? "Circle" : "Rounded")) + ")");
                 if (fromUser) {
                     WiskeyThemeManager.setBubbleShapeRounding(activity, progress);
                 }
@@ -449,6 +513,31 @@ public final class WiskeyDashboardView extends FrameLayout {
         card.addView(buildSpacing(6));
         card.addView(shapeSeekBar);
         return card;
+    }
+
+    private void styleSwitch(Switch switchView) {
+        switchView.setSoundEffectsEnabled(false);
+        switchView.setShowText(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            int[][] states = new int[][]{
+                    new int[]{android.R.attr.state_checked},
+                    new int[]{}
+            };
+            int[] thumbColors = new int[]{0xFFFFFFFF, 0xFF8E8E93};
+            int[] trackColors = new int[]{0xFF34C759, 0xFF3A3A3C};
+            switchView.setThumbTintList(new android.content.res.ColorStateList(states, thumbColors));
+            switchView.setTrackTintList(new android.content.res.ColorStateList(states, trackColors));
+        }
+    }
+
+    private void styleSeekBar(SeekBar seekBar) {
+        seekBar.setSoundEffectsEnabled(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
+            seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF34C759));
+            seekBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF3A3A3C));
+            seekBar.setSplitTrack(false);
+        }
     }
 
     // =========================================================================
@@ -477,6 +566,7 @@ public final class WiskeyDashboardView extends FrameLayout {
         label.setTextColor(WiskeyThemeManager.COLOR_TEXT_PRIMARY);
 
         physicalSwitch = new Switch(activity);
+        styleSwitch(physicalSwitch);
         boolean isPhysicalOn = WiskeyThemeManager.isPhysicalKeyboardEnabled(activity);
         physicalSwitch.setChecked(isPhysicalOn);
 
@@ -684,8 +774,21 @@ public final class WiskeyDashboardView extends FrameLayout {
 
     private void updateStatusLabel(TextView label, boolean isSatisfied, String trueText, String falseText) {
         if (label == null) return;
-        label.setText(isSatisfied ? trueText : falseText);
-        label.setTextColor(isSatisfied ? 0xFF34C759 : 0xFFFF9F0A); // iOS Green vs Orange
+        if (isSatisfied) {
+            label.setText(trueText);
+            label.setTextColor(0xFF34C759); // iOS / Material Green
+            label.setBackground(null);
+            label.setPadding(dp(4), dp(4), dp(4), dp(4));
+        } else {
+            // Replace yellow status text (Set up / Optimised) with clean "Get" button
+            label.setText("Get");
+            label.setTextColor(0xFFFFFFFF); // Clean white text
+            GradientDrawable btnBg = new GradientDrawable();
+            btnBg.setColor(0xFF2C2C2E); // Dark surface matching native controls
+            btnBg.setCornerRadius(dp(14));
+            label.setBackground(btnBg);
+            label.setPadding(dp(14), dp(5), dp(14), dp(5));
+        }
     }
 
     private boolean checkOverlayPermission() {

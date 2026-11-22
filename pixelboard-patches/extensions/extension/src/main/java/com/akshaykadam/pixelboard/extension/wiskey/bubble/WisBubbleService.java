@@ -128,11 +128,22 @@ public final class WisBubbleService extends Service {
             params.gravity = Gravity.TOP | Gravity.START;
             DisplayMetrics dm = getResources().getDisplayMetrics();
             int defaultSizePx = (int) (WiskeyThemeManager.getBubbleSizeDp(this) * dm.density);
-            float defaultX = 16 * dm.density; // Positioned on the LEFT SIDE of the screen by default
+            // Spawn on the RIGHT SIDE of the screen by default
+            float defaultX = dm.widthPixels - defaultSizePx - (16 * dm.density);
             float defaultY = dm.heightPixels * 0.45f;
 
-            int savedX = (int) WiskeyThemeManager.getBubblePositionX(this, defaultX);
-            int savedY = (int) WiskeyThemeManager.getBubblePositionY(this, defaultY);
+            float storedX = WiskeyThemeManager.getBubblePositionX(this, -1f);
+            float storedY = WiskeyThemeManager.getBubblePositionY(this, -1f);
+            int savedX;
+            int savedY;
+            if (storedX < 0 || storedX < dm.widthPixels / 2) {
+                savedX = (int) defaultX;
+                savedY = (int) defaultY;
+                WiskeyThemeManager.setBubblePosition(this, defaultX, defaultY);
+            } else {
+                savedX = (int) storedX;
+                savedY = (int) storedY;
+            }
 
             // Clamp initial position within safe display bounds
             params.x = Math.max(0, Math.min(savedX, dm.widthPixels - defaultSizePx));

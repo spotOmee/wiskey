@@ -62,7 +62,7 @@ def patch_binary_settings_xml(data: bytes) -> bytes:
             s = ""
         strings.append(s)
 
-    whisper_str = "Whisper  NEW"
+    whisper_str = "WISPER  NEW"
     if whisper_str in strings:
         whisper_idx = strings.index(whisper_str)
     else:
