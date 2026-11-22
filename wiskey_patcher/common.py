@@ -93,18 +93,20 @@ def resolve_android_jar() -> str:
 
 def resolve_r8_jar() -> str:
     """Intelligently resolves r8.jar or d8.jar from environment, local PRoot, or Android SDK paths."""
-    if "R8_JAR" in os.environ and os.path.exists(os.environ["R8_JAR"]):
+    if "R8_JAR" in os.environ and os.path.exists(os.environ["R8_JAR"]) and os.path.getsize(os.environ["R8_JAR"]) > 1000000:
         return os.environ["R8_JAR"]
-    if os.path.exists("/home/tools/r8.jar"):
+    if os.path.exists("/home/tools/r8.jar") and os.path.getsize("/home/tools/r8.jar") > 1000000:
         return "/home/tools/r8.jar"
-    if os.path.exists("/tmp/tools/r8.jar"):
+    if os.path.exists("/tmp/tools/r8.jar") and os.path.getsize("/tmp/tools/r8.jar") > 1000000:
         return "/tmp/tools/r8.jar"
     android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if android_home:
         for root, dirs, files in os.walk(android_home):
-            for name in ("r8.jar", "d8.jar"):
+            for name in ("d8.jar", "r8.jar"):
                 if name in files:
-                    return os.path.join(root, name)
+                    candidate = os.path.join(root, name)
+                    if os.path.getsize(candidate) > 1000000:
+                        return candidate
     return "/home/tools/r8.jar"
 
 # Default Paths (overridable via environment variables or auto-discovered from SDK)

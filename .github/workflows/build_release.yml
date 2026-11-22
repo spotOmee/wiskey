@@ -116,11 +116,11 @@ jobs:
           printf '#!/bin/bash\nexec java -jar /usr/local/share/apktool/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool > /dev/null
           sudo chmod +x /usr/local/bin/apktool
 
-          echo "Downloading r8.jar..."
-          curl -sSL -o /tmp/tools/r8.jar https://storage.googleapis.com/r8-releases/raw/r8.jar || true
-          if [ -f "/tmp/tools/r8.jar" ]; then
-            echo "R8_JAR=/tmp/tools/r8.jar" >> $GITHUB_ENV
-            sudo ln -sf /tmp/tools/r8.jar /home/tools/r8.jar
+          D8_JAR=$(find $ANDROID_HOME/build-tools -name "d8.jar" 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$D8_JAR" ] && [ -f "$D8_JAR" ]; then
+            echo "Using Android SDK D8 JAR: $D8_JAR"
+            echo "R8_JAR=$D8_JAR" >> $GITHUB_ENV
+            sudo ln -sf "$D8_JAR" /home/tools/r8.jar
           fi
 
           if ! command -v aapt >/dev/null 2>&1; then

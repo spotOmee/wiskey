@@ -35,10 +35,10 @@ def resolve_android_jar():
     return "/home/tools/android.jar"
 
 def resolve_r8_jar():
-    if "R8_JAR" in os.environ and os.path.exists(os.environ["R8_JAR"]):
+    if "R8_JAR" in os.environ and os.path.exists(os.environ["R8_JAR"]) and os.path.getsize(os.environ["R8_JAR"]) > 1000000:
         return os.environ["R8_JAR"]
-    for p in ["/tmp/tools/r8.jar", "/home/tools/r8.jar", "/usr/local/share/r8/r8.jar"]:
-        if os.path.exists(p):
+    for p in ["/home/tools/r8.jar", "/tmp/tools/r8.jar", "/usr/local/share/r8/r8.jar"]:
+        if os.path.exists(p) and os.path.getsize(p) > 1000000:
             return p
     for env_var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
         sdk = os.environ.get(env_var)
@@ -46,11 +46,18 @@ def resolve_r8_jar():
             matches = glob.glob(os.path.join(sdk, "build-tools", "*", "lib", "d8.jar"))
             if matches:
                 return sorted(matches)[-1]
+            matches_r8 = glob.glob(os.path.join(sdk, "build-tools", "*", "lib", "r8.jar"))
+            if matches_r8:
+                return sorted(matches_r8)[-1]
             for root, _, files in os.walk(sdk):
                 if "r8.jar" in files:
-                    return os.path.join(root, "r8.jar")
+                    fp = os.path.join(root, "r8.jar")
+                    if os.path.getsize(fp) > 1000000:
+                        return fp
                 if "d8.jar" in files:
-                    return os.path.join(root, "d8.jar")
+                    fp = os.path.join(root, "d8.jar")
+                    if os.path.getsize(fp) > 1000000:
+                        return fp
     return "/home/tools/r8.jar"
 
 def resolve_dexdump():
@@ -285,15 +292,25 @@ final class GboardSettingsTextCatalog {
         for c in class_files:
             f.write(c + "\n")
 
-    cmd_d8 = [
-        "java",
-        "-cp", r8_jar,
-        "com.android.tools.r8.D8",
-        "--lib", android_jar,
-        "--min-api", "29",
-        "--output", OUT_DEX_DIR,
-        f"@{class_list_file}"
-    ]
+    d8_bin = shutil.which("d8")
+    if d8_bin:
+        cmd_d8 = [
+            d8_bin,
+            "--lib", android_jar,
+            "--min-api", "29",
+            "--output", OUT_DEX_DIR,
+            f"@{class_list_file}"
+        ]
+    else:
+        cmd_d8 = [
+            "java",
+            "-cp", r8_jar,
+            "com.android.tools.r8.D8",
+            "--lib", android_jar,
+            "--min-api", "29",
+            "--output", OUT_DEX_DIR,
+            f"@{class_list_file}"
+        ]
     res_d8 = subprocess.run(cmd_d8, capture_output=True, text=True)
     if res_d8.returncode != 0:
         print("❌ D8 failed:")
