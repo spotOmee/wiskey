@@ -94,6 +94,7 @@ public final class WiskeyRamblerBridge {
     public synchronized void warmup(Context context) {
         if (context != null && appContext == null) {
             appContext = context.getApplicationContext();
+            WiskeyRamblerSpeechEngine.getInstance().init(appContext);
         }
     }
 
@@ -208,6 +209,13 @@ public final class WiskeyRamblerBridge {
             WiskeyHapticFeedback.impactLight(context);
         }
 
+        // Start genuine microphone capture and speech recognition pipeline
+        try {
+            WiskeyRamblerSpeechEngine.getInstance().startSession(context != null ? context : appContext, sessionId);
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to start speech engine", t);
+        }
+
         notifyState(recordingState);
         Log.i(TAG, "Rambler voice session started: " + sessionId + " mode: " + recordingState + " targetPkg=" + sessionTargetPackageName);
         return sessionId;
@@ -225,6 +233,12 @@ public final class WiskeyRamblerBridge {
 
         currentState = State.FINALIZING;
         notifyState(State.FINALIZING);
+
+        try {
+            WiskeyRamblerSpeechEngine.getInstance().stopListeningAndFinalize();
+        } catch (Throwable t) {
+            Log.w(TAG, "Error finalizing speech engine", t);
+        }
 
         currentState = State.PROCESSING;
         notifyState(State.PROCESSING);
@@ -276,8 +290,9 @@ public final class WiskeyRamblerBridge {
         }
 
         // Ordinary dictation (intent 0, 5) or restored verbatim compose (intent 4)
-        String textToInject = (spanText != null && !spanText.isEmpty()) ? spanText : transcript;
-        if (textToInject != null && !textToInject.trim().isEmpty()) {
+        String rawText = (spanText != null && !spanText.isEmpty()) ? spanText : transcript;
+        if (rawText != null && !rawText.trim().isEmpty()) {
+            String textToInject = WiskeyRamblerCleaner.polish(rawText);
             this.pendingTranscript = textToInject;
             if (isHoldMode) {
                 // Press-and-Hold Mode: directly injects transcribed text into active field and collapses to idle!
@@ -330,6 +345,10 @@ public final class WiskeyRamblerBridge {
         selectedTextContext = "";
         pendingTranscript = null;
         currentState = State.CANCELLED;
+        try {
+            WiskeyRamblerSpeechEngine.getInstance().cancelListening();
+        } catch (Throwable ignored) {
+        }
         WiskeyHapticFeedback.rejection(context);
         notifyState(State.CANCELLED);
         Log.i(TAG, "Rambler session cancelled: " + currentSessionId);

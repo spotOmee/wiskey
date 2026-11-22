@@ -109,7 +109,11 @@ public final class WisBubbleService extends Service {
                     .build();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                int fgsType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fgsType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                }
+                startForeground(NOTIFICATION_ID, notification, fgsType);
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }

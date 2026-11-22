@@ -92,6 +92,8 @@ class Builder:
             sdk_and_perms.append('    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>')
         if "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" not in manifest_content:
             sdk_and_perms.append('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>')
+        if "android.permission.FOREGROUND_SERVICE_MICROPHONE" not in manifest_content:
+            sdk_and_perms.append('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>')
         if "android.permission.RECORD_AUDIO" not in manifest_content:
             sdk_and_perms.append('    <uses-permission android:name="android.permission.RECORD_AUDIO"/>')
         if "android.permission.POST_NOTIFICATIONS" not in manifest_content:
@@ -101,8 +103,8 @@ class Builder:
             sdk_perms_block = "\n".join(sdk_and_perms) + "\n"
             manifest_content = manifest_content.replace("<application", sdk_perms_block + "    <application", 1)
 
-        # 4. Inject WisBubbleService and VoiceAccessibilityService with Android 15 SpecialUse property
-        wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService">
+        # 4. Inject WisBubbleService and VoiceAccessibilityService with Android 15 SpecialUse and Microphone property
+        wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse|microphone" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating voice dictation bubble for accessibility and multimodal text input"/>
         </service>
         <service android:name="com.akshaykadam.pixelboard.extension.wiskey.accessibility.VoiceAccessibilityService"

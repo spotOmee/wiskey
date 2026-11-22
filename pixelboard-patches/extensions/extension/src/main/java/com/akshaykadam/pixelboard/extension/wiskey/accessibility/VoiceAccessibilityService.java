@@ -346,15 +346,27 @@ public final class VoiceAccessibilityService extends AccessibilityService {
             }
 
             // Case B: Field has existing text. Never overwrite existing text unintentionally!
-            // Strategy 1: Attempt ACTION_PASTE at current cursor position
+            // Strategy 1: Attempt ACTION_PASTE at current cursor position (preserving user's previous clipboard)
             boolean canPaste = (focused.getActions() & AccessibilityNodeInfo.ACTION_PASTE) != 0;
             if (canPaste) {
-                ClipboardManager cm = (ClipboardManager) service.getSystemService(Context.CLIPBOARD_SERVICE);
+                final ClipboardManager cm = (ClipboardManager) service.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
+                    final ClipData previousClip = cm.hasPrimaryClip() ? cm.getPrimaryClip() : null;
                     cm.setPrimaryClip(ClipData.newPlainText("Wiskey Dictation", text));
                     boolean pasted = focused.performAction(AccessibilityNodeInfo.ACTION_PASTE);
                     if (pasted) {
-                        Log.i(TAG, "Successfully inserted text at cursor via ACTION_PASTE");
+                        Log.i(TAG, "Successfully inserted text at cursor via ACTION_PASTE (clipboard preserved)");
+                        if (previousClip != null) {
+                            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        cm.setPrimaryClip(previousClip);
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            }, 250);
+                        }
                         return true;
                     }
                 }

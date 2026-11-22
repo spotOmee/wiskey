@@ -336,6 +336,78 @@ class WisAcceptanceTest(unittest.TestCase):
         self.assertIn('targetPackage(0x01010021)="com.mdhameeali.wiskey"', out_bo)
         self.assertIn('targetPackage(0x01010021)="com.mdhameeali.wiskey"', out_ieh)
 
+    # =========================================================================
+    # 7. Genuine Gemini Rambler Pipeline & Engine Integration
+    # =========================================================================
+
+    def test_17_genuine_rambler_speech_engine_wiring(self):
+        """Verify WiskeyRamblerSpeechEngine implements genuine audio capture, SpeechRecognizer, and strict silence."""
+        engine_path = os.path.join(self.ext_src, "wiskey/rambler/WiskeyRamblerSpeechEngine.java")
+        self.assertTrue(os.path.exists(engine_path), "WiskeyRamblerSpeechEngine.java must exist")
+
+        with open(engine_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertIn("AudioRecord", content, "Must implement AudioRecord for real microphone capture")
+        self.assertIn("SpeechRecognizer", content, "Must implement SpeechRecognizer for speech-to-text")
+        self.assertIn("muteAudioFeedback", content, "Must implement silent muting of feedback chimes")
+        self.assertIn("SUPPRESS_SOUNDS", content, "Must request suppression of recognition sounds")
+        self.assertIn("WiskeyRamblerBridge.getInstance().notifyRms(rmsDb)", content, "Must stream real RMS to bridge")
+        self.assertIn("deliverFinalTranscript", content, "Must deliver final transcript to bridge")
+
+    def test_18_rambler_natural_speech_cleaner(self):
+        """Verify WiskeyRamblerCleaner implements Gemini Rambler punctuation, hesitation suppression, and commands."""
+        cleaner_path = os.path.join(self.ext_src, "wiskey/rambler/WiskeyRamblerCleaner.java")
+        self.assertTrue(os.path.exists(cleaner_path), "WiskeyRamblerCleaner.java must exist")
+
+        with open(cleaner_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertIn("isEditCommand", content, "Must detect voice edit commands (Intent 1)")
+        self.assertIn("isHistoryCommand", content, "Must detect history undo/redo commands (Intent 2)")
+        self.assertIn("polish", content, "Must implement polish() for natural speech cleanup")
+        self.assertIn("um|uh|erm|er|ah", content, "Must suppress hesitation filler words")
+        self.assertIn("STUTTER_PATTERN", content, "Must clean acoustic stutter repeats")
+
+    def test_19_decoupled_rambler_mode_override(self):
+        """Verify floating bubble and shortcuts always engage Gemini Rambler without mutating KEY's settings."""
+        runtime_path = os.path.join(self.ext_src, "rambler/GboardRambler1803OfficialSelectionRuntime.java")
+        bridge_path = os.path.join(self.ext_src, "wiskey/rambler/WiskeyRamblerBridge.java")
+
+        with open(runtime_path, "r", encoding="utf-8") as f:
+            r_content = f.read()
+        with open(bridge_path, "r", encoding="utf-8") as f:
+            b_content = f.read()
+
+        self.assertIn("WiskeyRamblerBridge.isWisSessionActive()", r_content,
+                      "Gboard selection runtime must override for active WIS session")
+        self.assertIn("WiskeyRamblerSpeechEngine.getInstance().startSession", b_content,
+                      "Bridge must invoke genuine speech engine")
+        self.assertNotIn("prefs.edit().putBoolean(\"enable_jetson\"", b_content, "Bridge must never overwrite enable_jetson")
+
+    def test_20_tier2_accessibility_clipboard_preservation(self):
+        """Verify VoiceAccessibilityService preserves the user's previous clipboard during fallback paste."""
+        acc_path = os.path.join(self.ext_src, "wiskey/accessibility/VoiceAccessibilityService.java")
+        with open(acc_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertIn("previousClip", content, "Must save previous clipboard data")
+        self.assertIn("cm.setPrimaryClip(previousClip)", content, "Must restore previous clipboard data")
+
+    def test_21_microphone_foreground_service_declaration(self):
+        """Verify FOREGROUND_SERVICE_MICROPHONE is declared in builder and WisBubbleService."""
+        builder_path = os.path.join(REPO_ROOT, "wiskey_patcher/builder.py")
+        service_path = os.path.join(self.ext_src, "wiskey/bubble/WisBubbleService.java")
+
+        with open(builder_path, "r", encoding="utf-8") as f:
+            b_content = f.read()
+        with open(service_path, "r", encoding="utf-8") as f:
+            s_content = f.read()
+
+        self.assertIn("FOREGROUND_SERVICE_MICROPHONE", b_content, "Builder must inject FOREGROUND_SERVICE_MICROPHONE")
+        self.assertIn("foregroundServiceType=\"specialUse|microphone\"", b_content, "Builder must declare microphone service type")
+        self.assertIn("FOREGROUND_SERVICE_TYPE_MICROPHONE", s_content, "WisBubbleService must pass microphone FGS type")
+
 
 if __name__ == "__main__":
     unittest.main()
