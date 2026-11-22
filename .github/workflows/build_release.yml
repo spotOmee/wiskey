@@ -1,31 +1,24 @@
-name: Build Android APK & Send to Telegram
+name: Build & Release Wiskey APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: 'Build variant (production or debug)'
-        required: false
-        default: 'production'
-        type: choice
-        options:
-          - production
-          - debug
 
 permissions:
   contents: write
 
 jobs:
-  build-and-deliver:
-    name: Build, Verify & Deliver Wiskey
+  build-and-release:
+    name: Build, Test & Publish Wiskey Release
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Pre-Build Secret & Credential Scanning Audit
         run: |
@@ -69,39 +62,45 @@ jobs:
           print("✅ Pre-build secret scanning passed: Zero secrets, keys, or credentials found.")
           '
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '17'
           distribution: 'temurin'
 
-      - name: Set up Python 3
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
+
+      - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Configure Android Build Tools Path & Directories
+      - name: Configure Android Build Tools Path & Environment
         run: |
           BUILD_TOOLS_DIR=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
           echo "$BUILD_TOOLS_DIR" >> $GITHUB_PATH
-          mkdir -p output output/debug-wrapper /tmp/signing
+          mkdir -p output /tmp/signing /tmp/tools backups/pixelboard_baseline
+
+          PLATFORM_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$PLATFORM_JAR" ]; then
+            echo "ANDROID_JAR=$PLATFORM_JAR" >> $GITHUB_ENV
+          fi
 
       - name: Install Patcher Dependencies (smali, baksmali, apktool, r8)
         run: |
           sudo mkdir -p /usr/local/share/smali /usr/local/share/apktool /tmp/tools
 
-          echo "Downloading smali and baksmali standalone JARs..."
+          echo "Downloading smali and baksmali..."
           sudo curl -sSL -f -o /usr/local/share/smali/smali.jar https://bitbucket.org/JesusFreke/smali/downloads/smali-2.5.2.jar
           sudo curl -sSL -f -o /usr/local/share/smali/baksmali.jar https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar
 
           printf '#!/bin/bash\nexec java -jar /usr/local/share/smali/smali.jar "$@"\n' | sudo tee /usr/local/bin/smali > /dev/null
           printf '#!/bin/bash\nexec java -jar /usr/local/share/smali/baksmali.jar "$@"\n' | sudo tee /usr/local/bin/baksmali > /dev/null
           sudo chmod +x /usr/local/bin/smali /usr/local/bin/baksmali
-
-          echo "Verifying smali and baksmali installation..."
-          smali --version
-          baksmali --version
 
           echo "Downloading apktool..."
           sudo curl -sSL -o /usr/local/share/apktool/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
@@ -114,10 +113,18 @@ jobs:
             echo "R8_JAR=/tmp/tools/r8.jar" >> $GITHUB_ENV
           fi
 
-          PLATFORM_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$PLATFORM_JAR" ]; then
-            echo "ANDROID_JAR=$PLATFORM_JAR" >> $GITHUB_ENV
+          smali --version
+          baksmali --version
+
+      - name: Fetch Baseline PixelBoard APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
+            echo "Fetching baseline PixelBoard APK from gboard-baseline release..."
+            gh release download gboard-baseline -p "PixelBoard-1.3.5.apk" -D backups/pixelboard_baseline/ --clobber
           fi
+          test -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" || { echo "❌ Failed to fetch baseline APK"; exit 1; }
 
       - name: Configure Signing Credentials from Repository Secrets
         if: env.RELEASE_KEYSTORE_BASE64 != ''
@@ -138,38 +145,27 @@ jobs:
           echo "WISKEY_KEYPASS=$KEY_PASSWORD" >> $GITHUB_ENV
           echo "WISKEY_KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
 
-      - name: Build Android Project & Wiskey Artifact
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Execute Native Build & Patching Pipeline
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew || true
-            ./gradlew assembleDebug --no-daemon --stacktrace || true
-            find app/build/outputs/apk/debug/ -name "*.apk" -exec cp {} output/debug-wrapper/app-debug.apk \; || true
-          fi
+          echo "Generating Wiskey icons..."
+          python3 tools/generate_wiskey_icons.py
+          echo "Building Wiskey extension DEX..."
+          python3 tools/build_wiskey_extension.py
+          echo "Building & signing master Wiskey APK..."
+          python3 tools/build_wiskey_apk.py
 
-          if [ ! -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
-            echo "Fetching baseline Gboard APK from gboard-baseline release..."
-            mkdir -p backups/pixelboard_baseline
-            gh release download gboard-baseline -p "PixelBoard-1.3.5.apk" -D backups/pixelboard_baseline/ --clobber || true
-          fi
-
-          if [ -f "backups/pixelboard_baseline/PixelBoard-1.3.5.apk" ]; then
-            python3 tools/generate_wiskey_icons.py || true
-            python3 tools/build_wiskey_extension.py || true
-            python3 wiskey-patcher.py run backups/pixelboard_baseline/PixelBoard-1.3.5.apk -o output/Wiskey.apk
-          fi
-
-      - name: Production APK Validation
+      - name: Run Acceptance & Integration Tests
         run: |
-          if [ -f "output/Wiskey.apk" ]; then
-            python3 tools/validate_production_apk.py output/Wiskey.apk
-          else
-            echo "❌ FATAL: Production artifact output/Wiskey.apk was not produced!"
-            exit 1
-          fi
+          echo "Executing comprehensive Wiskey test suite..."
+          python3 run_tests.py -v
 
-      - name: Upload Production Wiskey APK
+      - name: Validate Production APK Integrity
+        run: |
+          echo "Auditing production APK..."
+          test -f "output/Wiskey.apk" || { echo "❌ FATAL: output/Wiskey.apk was not produced!"; exit 1; }
+          python3 tools/validate_production_apk.py output/Wiskey.apk
+
+      - name: Upload Production Wiskey APK Artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
@@ -178,70 +174,43 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload Debug Preview APK
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Wiskey-Debug-Preview-APK
-          path: output/debug-wrapper/app-debug.apk
-          retention-days: 7
-          if-no-files-found: ignore
-
       - name: Create GitHub Release
-        id: release
+        id: create_release
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.0-build-${{ github.run_number }}"
           TARGET_FILE="output/Wiskey.apk"
+          FILE_SIZE=$(stat -c%s "$TARGET_FILE" 2>/dev/null || stat -f%z "$TARGET_FILE")
+          SHA256=$(sha256sum "$TARGET_FILE" | awk '{print $1}')
 
           gh release create "$TAG" "$TARGET_FILE" \
             --title "Wiskey Production Build #${{ github.run_number }}" \
-            --notes "Wiskey Android Production Build #${{ github.run_number }}. Verified, 4-byte aligned, side-by-side package (com.mdhameeali.wiskey)." || true
+            --notes "### Wiskey Production Release ($TAG)
+          - **Artifact:** \`Wiskey.apk\`
+          - **File Size:** $(( FILE_SIZE / 1024 / 1024 )) MB ($FILE_SIZE bytes)
+          - **SHA-256:** \`$SHA256\`
+          - **Package Name:** \`com.mdhameeali.wiskey\`
+          - **Features:** Whisper floating bubble with Gemini Rambler engine, 16 KiB ELF alignment, full acceptance test suite verified."
 
           echo "release_url=https://github.com/${{ github.repository }}/releases/tag/${TAG}" >> $GITHUB_OUTPUT
 
-      - name: Deliver APK to Telegram
+      - name: Deliver APK to Telegram (Optional)
         if: success() && env.TELEGRAM_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          if [ -f "output/Wiskey.apk" ]; then
+          if [ -f "output/Wiskey.apk" ] && [ -f "tools/deliver_telegram.py" ]; then
             python3 tools/deliver_telegram.py \
               --apk "output/Wiskey.apk" \
-              --release-url "${{ steps.release.outputs.release_url }}" \
+              --release-url "${{ steps.create_release.outputs.release_url }}" \
               --repo "${{ github.repository }}" \
-              --run-id "${{ github.run_id }}"
-          else
-            echo "❌ Fatal: output/Wiskey.apk missing; refusing to deliver to Telegram!"
-            exit 1
+              --run-id "${{ github.run_id }}" || true
           fi
 
-      - name: Notify Telegram on Failure
-        if: failure() && env.TELEGRAM_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          python3 -c '
-          import os, urllib.request, json
-          token = os.environ.get("TELEGRAM_TOKEN", "").strip()
-          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-          repo = os.environ.get("GITHUB_REPOSITORY", "")
-          if token and chat_id:
-              url = f"https://api.telegram.org/bot{token}/sendMessage"
-              payload = json.dumps({"chat_id": chat_id, "text": f"❌ Wiskey APK Build Failed for {repo}."}).encode("utf-8")
-              req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-              try:
-                  with urllib.request.urlopen(req, timeout=15) as resp:
-                      pass
-              except Exception:
-                  pass
-          '
-
-      - name: Secure Cleanup of Ephemeral Signing Credentials
+      - name: Cleanup Ephemeral Signing Credentials
         if: always()
         run: |
           if [ -d "/tmp/signing" ]; then
