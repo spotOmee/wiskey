@@ -217,12 +217,14 @@ def patch_binary_settings_xml(data: bytes) -> bytes:
             attr_name = strings[aname] if aname < len(strings) else ""
             if attr_name == "icon":
                 # Set icon to 0x7f080787 (ic_gemini_sparkle monochrome vector icon)
-                ch0["bytes"][a_off + 14] = 0x01
+                ch0["bytes"][a_off + 14] = 0x00  # res0 = 0
+                ch0["bytes"][a_off + 15] = 0x01  # dataType = TYPE_REFERENCE (0x01)
                 ch0["bytes"][a_off + 16 : a_off + 20] = struct.pack("<I", 0x7F080787)
             elif attr_name == "title":
-                # Set title to whisper_idx ("Whisper  NEW")
+                # Set title to whisper_idx ("Whisper  NEW") as TYPE_STRING
                 ch0["bytes"][a_off + 8 : a_off + 12] = struct.pack("<I", whisper_idx)
-                ch0["bytes"][a_off + 14] = 0x03
+                ch0["bytes"][a_off + 14] = 0x00  # res0 = 0
+                ch0["bytes"][a_off + 15] = 0x03  # dataType = TYPE_STRING (0x03)
                 ch0["bytes"][a_off + 16 : a_off + 20] = struct.pack("<I", whisper_idx)
 
         # Update intent targetPackage to com.mdhameeali.wiskey
@@ -237,7 +239,8 @@ def patch_binary_settings_xml(data: bytes) -> bytes:
                     ia_attr_name = strings[ia_name] if ia_name < len(strings) else ""
                     if ia_attr_name == "targetPackage":
                         i_start["bytes"][ia_off + 8 : ia_off + 12] = struct.pack("<I", target_pkg_idx)
-                        i_start["bytes"][ia_off + 14] = 0x03
+                        i_start["bytes"][ia_off + 14] = 0x00  # res0 = 0
+                        i_start["bytes"][ia_off + 15] = 0x03  # dataType = TYPE_STRING (0x03)
                         i_start["bytes"][ia_off + 16 : ia_off + 20] = struct.pack("<I", target_pkg_idx)
 
         # Relocate patches_elem right before LanguageSettingFragment (top of the list, above Languages)

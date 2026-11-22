@@ -316,8 +316,8 @@ class WisAcceptanceTest(unittest.TestCase):
             out_ieh = subprocess.check_output(["aapt", "dump", "xmltree", tf.name, "res/IeH.xml"]).decode("utf-8")
 
         # Confirm Whisper NEW entry is present and pixelboard_updates_entry is removed from XML tree
-        self.assertIn("Whisper  NEW", out_bo)
-        self.assertIn("Whisper  NEW", out_ieh)
+        self.assertIn('title(0x010101e1)="Whisper  NEW"', out_bo)
+        self.assertIn('title(0x010101e1)="Whisper  NEW"', out_ieh)
         self.assertNotIn("pixelboard_updates_entry", out_bo)
         self.assertNotIn("pixelboard_updates_entry", out_ieh)
 
