@@ -220,6 +220,7 @@ def which(cmd: str) -> Optional[str]:
     if path:
         return path
     fallback_locations = [
+        f"/usr/local/bin/{cmd}",
         f"/bin/{cmd}",
         f"/usr/bin/{cmd}",
         f"/usr/lib/android-sdk/build-tools/debian/{cmd}",
@@ -228,6 +229,12 @@ def which(cmd: str) -> Optional[str]:
     for loc in fallback_locations:
         if os.path.exists(loc) and os.access(loc, os.X_OK):
             return loc
+    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if android_home:
+        import glob
+        matches = glob.glob(os.path.join(android_home, "build-tools", "*", cmd))
+        if matches:
+            return sorted(matches)[-1]
     return None
 
 def run_command(

@@ -4,6 +4,7 @@ import sys
 import shutil
 import zipfile
 import subprocess
+import glob
 import xml.etree.ElementTree as ET
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -17,12 +18,68 @@ GEN_SRC_DIR = os.path.join(WORK_DIR, "gen_src")
 CLASSES_DIR = os.path.join(WORK_DIR, "classes")
 OUT_DEX_DIR = os.path.join(WORK_DIR, "out_dex")
 
-ANDROID_JAR = "/home/tools/android.jar"
-R8_JAR = "/home/tools/r8.jar"
+def resolve_android_jar():
+    if "ANDROID_JAR" in os.environ and os.path.exists(os.environ["ANDROID_JAR"]):
+        return os.environ["ANDROID_JAR"]
+    if os.path.exists("/home/tools/android.jar"):
+        return "/home/tools/android.jar"
+    for env_var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
+        sdk = os.environ.get(env_var)
+        if sdk:
+            matches = glob.glob(os.path.join(sdk, "platforms", "*", "android.jar"))
+            if matches:
+                return sorted(matches)[-1]
+    for p in ["/tmp/tools/android.jar", "/usr/local/lib/android/sdk/platforms/android-34/android.jar"]:
+        if os.path.exists(p):
+            return p
+    return "/home/tools/android.jar"
+
+def resolve_r8_jar():
+    if "R8_JAR" in os.environ and os.path.exists(os.environ["R8_JAR"]):
+        return os.environ["R8_JAR"]
+    for p in ["/tmp/tools/r8.jar", "/home/tools/r8.jar", "/usr/local/share/r8/r8.jar"]:
+        if os.path.exists(p):
+            return p
+    for env_var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
+        sdk = os.environ.get(env_var)
+        if sdk:
+            matches = glob.glob(os.path.join(sdk, "build-tools", "*", "lib", "d8.jar"))
+            if matches:
+                return sorted(matches)[-1]
+            for root, _, files in os.walk(sdk):
+                if "r8.jar" in files:
+                    return os.path.join(root, "r8.jar")
+                if "d8.jar" in files:
+                    return os.path.join(root, "d8.jar")
+    return "/home/tools/r8.jar"
+
+def resolve_dexdump():
+    cmd = shutil.which("dexdump")
+    if cmd:
+        return cmd
+    for env_var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]:
+        sdk = os.environ.get(env_var)
+        if sdk:
+            matches = glob.glob(os.path.join(sdk, "build-tools", "*", "dexdump"))
+            if matches:
+                return sorted(matches)[-1]
+    if os.path.exists("/apex/com.android.art/bin/dexdump"):
+        return "/apex/com.android.art/bin/dexdump"
+    for p in ["/usr/local/bin/dexdump", "/usr/bin/dexdump", "/bin/dexdump", "/home/tools/dexdump"]:
+        if os.path.exists(p) and os.access(p, os.X_OK):
+            return p
+    return "dexdump"
 
 def main():
     print("=== 🚀 Building Wiskey Extension DEX ===")
-    
+    android_jar = resolve_android_jar()
+    r8_jar = resolve_r8_jar()
+    dexdump_bin = resolve_dexdump()
+
+    print(f"🔧 Using android.jar: {android_jar}")
+    print(f"🔧 Using r8.jar:      {r8_jar}")
+    print(f"🔧 Using dexdump:     {dexdump_bin}")
+
     # 0. Clean work dir
     if os.path.exists(WORK_DIR):
         shutil.rmtree(WORK_DIR)
@@ -37,51 +94,64 @@ def main():
         with zipfile.ZipFile(MPP_PATH) as z:
             z.extract("extensions/pixelboard-patches.rve", "/tmp")
 
-    dexdump_out = subprocess.check_output(
-        ["/apex/com.android.art/bin/dexdump", orig_rve]
-    ).decode("utf-8", errors="ignore")
-
     r_classes = {}
-    curr_class = None
-    curr_field = None
-    for line in dexdump_out.splitlines():
-        if "Class descriptor" in line and "Lcom/akshaykadam/pixelboard/extension/R" in line:
-            parts = line.split("'Lcom/akshaykadam/pixelboard/extension/")[1].split(";")[0]
-            curr_class = parts
-            if curr_class not in r_classes:
-                r_classes[curr_class] = []
-            curr_field = None
-            continue
-        if curr_class and line.strip().startswith("Class #"):
-            curr_class = None
-            curr_field = None
-            continue
-        if curr_class:
-            if "name          :" in line:
-                curr_field = line.split(":", 1)[1].strip().strip("'")
-            elif "value         :" in line and curr_field:
-                val = line.split(":", 1)[1].strip()
-                r_classes[curr_class].append((curr_field, val))
+    try:
+        dexdump_out = subprocess.check_output(
+            [dexdump_bin, orig_rve]
+        ).decode("utf-8", errors="ignore")
+
+        curr_class = None
+        curr_field = None
+        for line in dexdump_out.splitlines():
+            if "Class descriptor" in line and "Lcom/akshaykadam/pixelboard/extension/R" in line:
+                parts = line.split("'Lcom/akshaykadam/pixelboard/extension/")[1].split(";")[0]
+                curr_class = parts
+                if curr_class not in r_classes:
+                    r_classes[curr_class] = []
                 curr_field = None
+                continue
+            if curr_class and line.strip().startswith("Class #"):
+                curr_class = None
+                curr_field = None
+                continue
+            if curr_class:
+                if "name          :" in line:
+                    curr_field = line.split(":", 1)[1].strip().strip("'")
+                elif "value         :" in line and curr_field:
+                    val = line.split(":", 1)[1].strip()
+                    r_classes[curr_class].append((curr_field, val))
+                    curr_field = None
+    except Exception as e:
+        print(f"⚠️ Warning: dexdump execution failed ({e}), checking fallback...")
 
     # Write R.java
     r_pkg_dir = os.path.join(GEN_SRC_DIR, "com/akshaykadam/pixelboard/extension")
     os.makedirs(r_pkg_dir, exist_ok=True)
     r_java_path = os.path.join(r_pkg_dir, "R.java")
-    with open(r_java_path, "w", encoding="utf-8") as f:
-        f.write("package com.akshaykadam.pixelboard.extension;\n\n")
-        f.write("public final class R {\n")
-        f.write("    private R() {}\n\n")
-        
-        for sub in ["color", "drawable", "string"]:
-            full_sub = f"R${sub}"
-            f.write(f"    public static final class {sub} {{\n")
-            fields = r_classes.get(full_sub, [])
-            for fname, fval in fields:
-                f.write(f"        public static final int {fname} = {fval};\n")
-            f.write("    }\n\n")
-        f.write("}\n")
-    print(f"✅ Generated R.java with {sum(len(v) for v in r_classes.values())} resources")
+    
+    total_extracted = sum(len(v) for v in r_classes.values())
+    fallback_r = os.path.join(EXT_DIR, "src/main/R_fallback.java")
+    if total_extracted > 0:
+        with open(r_java_path, "w", encoding="utf-8") as f:
+            f.write("package com.akshaykadam.pixelboard.extension;\n\n")
+            f.write("public final class R {\n")
+            f.write("    private R() {}\n\n")
+            
+            for sub in ["color", "drawable", "string"]:
+                full_sub = f"R${sub}"
+                f.write(f"    public static final class {sub} {{\n")
+                fields = r_classes.get(full_sub, [])
+                for fname, fval in fields:
+                    f.write(f"        public static final int {fname} = {fval};\n")
+                f.write("    }\n\n")
+            f.write("}\n")
+        print(f"✅ Generated R.java with {total_extracted} resources from dexdump")
+    elif os.path.exists(fallback_r):
+        shutil.copyfile(fallback_r, r_java_path)
+        print("✅ Restored R.java from R_fallback.java")
+    else:
+        print("❌ Failed to generate or restore R.java")
+        sys.exit(1)
 
     # 2. Write BuildConfig.java
     buildconfig_path = os.path.join(r_pkg_dir, "BuildConfig.java")
@@ -188,7 +258,7 @@ final class GboardSettingsTextCatalog {
 
     cmd_javac = [
         "javac",
-        "-cp", ANDROID_JAR,
+        "-cp", android_jar,
         "-d", CLASSES_DIR,
         "-source", "17",
         "-target", "17",
@@ -217,9 +287,9 @@ final class GboardSettingsTextCatalog {
 
     cmd_d8 = [
         "java",
-        "-cp", R8_JAR,
+        "-cp", r8_jar,
         "com.android.tools.r8.D8",
-        "--lib", ANDROID_JAR,
+        "--lib", android_jar,
         "--min-api", "29",
         "--output", OUT_DEX_DIR,
         f"@{class_list_file}"

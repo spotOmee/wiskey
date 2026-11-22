@@ -85,14 +85,23 @@ jobs:
           echo "$BUILD_TOOLS_DIR" >> $GITHUB_PATH
           mkdir -p output /tmp/signing /tmp/tools backups/pixelboard_baseline
 
+          # Symlink Android build-tools binaries to /usr/local/bin for standard discovery
+          for b in dexdump aapt aapt2 zipalign apksigner d8; do
+            if [ -f "$BUILD_TOOLS_DIR/$b" ]; then
+              sudo ln -sf "$BUILD_TOOLS_DIR/$b" "/usr/local/bin/$b"
+            fi
+          done
+
           PLATFORM_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$PLATFORM_JAR" ]; then
             echo "ANDROID_JAR=$PLATFORM_JAR" >> $GITHUB_ENV
+            sudo mkdir -p /home/tools
+            sudo ln -sf "$PLATFORM_JAR" /home/tools/android.jar
           fi
 
       - name: Install Patcher Dependencies (smali, baksmali, apktool, r8)
         run: |
-          sudo mkdir -p /usr/local/share/smali /usr/local/share/apktool /tmp/tools
+          sudo mkdir -p /usr/local/share/smali /usr/local/share/apktool /tmp/tools /home/tools
 
           echo "Downloading smali and baksmali..."
           sudo curl -sSL -f -o /usr/local/share/smali/smali.jar https://bitbucket.org/JesusFreke/smali/downloads/smali-2.5.2.jar
@@ -111,6 +120,11 @@ jobs:
           curl -sSL -o /tmp/tools/r8.jar https://storage.googleapis.com/r8-releases/raw/r8.jar || true
           if [ -f "/tmp/tools/r8.jar" ]; then
             echo "R8_JAR=/tmp/tools/r8.jar" >> $GITHUB_ENV
+            sudo ln -sf /tmp/tools/r8.jar /home/tools/r8.jar
+          fi
+
+          if ! command -v aapt >/dev/null 2>&1; then
+            sudo apt-get update -y && sudo apt-get install -y aapt || true
           fi
 
           smali --version
