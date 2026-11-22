@@ -263,10 +263,10 @@ public final class WisBubbleView extends View {
             // Draw Equalizer over/in center of bubble
             drawEqualizer(canvas, bubbleBounds.centerX(), bubbleBounds.centerY());
             // Draw "Listening…" status pill to the right
-            drawStatusPill(canvas, baseSize + dp(8), dp(8), w - dp(8), baseSize - dp(8), "Listening…", 0xFF34C759);
+            drawStatusPill(canvas, baseSize + dp(8), dp(8), w - dp(8), baseSize - dp(8), "Listening…", 0xFFFFFFFF);
         } else if (state == WiskeyRamblerBridge.State.PROCESSING) {
             // Draw "Processing…" status pill to the right
-            drawStatusPill(canvas, baseSize + dp(8), dp(8), w - dp(8), baseSize - dp(8), "Processing…", 0xFFFF9F0A);
+            drawStatusPill(canvas, baseSize + dp(8), dp(8), w - dp(8), baseSize - dp(8), "Processing…", 0xFF8E8E93);
         } else if (state == WiskeyRamblerBridge.State.REVIEW) {
             // Draw Review card to the right
             drawReviewCard(canvas, baseSize + dp(8), dp(2), w - dp(2), h - dp(2));
@@ -301,7 +301,7 @@ public final class WisBubbleView extends View {
 
         Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         eqPaint.setStyle(Paint.Style.FILL);
-        eqPaint.setColor(0xFF34C759); // Green
+        eqPaint.setColor(0xFFFFFFFF); // Crisp white (monochrome)
 
         canvas.drawRoundRect(cx - spacing - barWidth * 1.5f, cy - h1 / 2, cx - spacing - barWidth * 0.5f, cy + h1 / 2, dp(1.5f), dp(1.5f), eqPaint);
         canvas.drawRoundRect(cx - barWidth / 2, cy - h2 / 2, cx + barWidth / 2, cy + h2 / 2, dp(1.5f), dp(1.5f), eqPaint);
@@ -361,14 +361,14 @@ public final class WisBubbleView extends View {
         cutButtonRect.set(reviewCardBounds.left + dp(8), btnTop, reviewCardBounds.left + dp(8) + btnWidth, btnBottom);
         btnPaint.setColor(0xFF2C2C2E);
         canvas.drawRoundRect(cutButtonRect, dp(8), dp(8), btnPaint);
-        btnTextPaint.setColor(0xFFFF453A); // iOS Red
+        btnTextPaint.setColor(0xFF8E8E93); // Muted grey (monochrome)
         Paint.FontMetrics bfm = btnTextPaint.getFontMetrics();
         float bTextY = cutButtonRect.centerY() - (bfm.ascent + bfm.descent) / 2;
         canvas.drawText("Cut", cutButtonRect.centerX(), bTextY, btnTextPaint);
 
         // Yes Button
         yesButtonRect.set(cutButtonRect.right + dp(8), btnTop, cutButtonRect.right + dp(8) + btnWidth, btnBottom);
-        btnPaint.setColor(0xFF34C759); // iOS Green
+        btnPaint.setColor(0xFFFFFFFF); // Crisp white (monochrome)
         canvas.drawRoundRect(yesButtonRect, dp(8), dp(8), btnPaint);
         btnTextPaint.setColor(Color.BLACK);
         canvas.drawText("Yes", yesButtonRect.centerX(), bTextY, btnTextPaint);
