@@ -103,7 +103,7 @@ class Builder:
             sdk_perms_block = "\n".join(sdk_and_perms) + "\n"
             manifest_content = manifest_content.replace("<application", sdk_perms_block + "    <application", 1)
 
-        # 4. Inject WisBubbleService and VoiceAccessibilityService with Android 15 SpecialUse and Microphone property
+        # 4. Inject WisBubbleService, VoiceAccessibilityService, and WisPermissionActivity
         wis_service_tag = """        <service android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse|microphone" android:name="com.akshaykadam.pixelboard.extension.wiskey.bubble.WisBubbleService">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating voice dictation bubble for accessibility and multimodal text input"/>
         </service>
@@ -115,6 +115,12 @@ class Builder:
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
         </service>
+        <activity android:name="com.akshaykadam.pixelboard.extension.wiskey.permission.WisPermissionActivity"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar"
+                  android:excludeFromRecents="true"
+                  android:exported="false"
+                  android:taskAffinity=""
+                  android:configChanges="orientation|screenSize|keyboardHidden"/>
 """
         if "WisBubbleService" not in manifest_content:
             # Anchor near LatinIME or application tag

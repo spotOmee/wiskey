@@ -200,6 +200,12 @@ public final class WisBubbleService extends Service {
                 @Override
                 public void onShapeChanged() {
                     if (params != null && bubbleView != null && windowManager != null) {
+                        try {
+                            bubbleView.measure(
+                                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED),
+                                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED));
+                        } catch (Throwable ignored) {
+                        }
                         int w = bubbleView.getMeasuredWidth();
                         int h = bubbleView.getMeasuredHeight();
                         if (w <= 0) w = dp(WiskeyThemeManager.getBubbleSizeDp(WisBubbleService.this));

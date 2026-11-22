@@ -14,10 +14,8 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.AttributeSet;
@@ -25,6 +23,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.animation.LinearInterpolator;
 import android.widget.Toast;
 
@@ -156,7 +155,12 @@ public final class WisBubbleView extends View {
 
     public WisBubbleView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        touchSlop = (int) TypedValue.applyDimension(
+        int slop = 0;
+        try {
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        } catch (Throwable ignored) {
+        }
+        touchSlop = slop > 0 ? slop : (int) TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, 16f, context.getResources().getDisplayMetrics());
         setSoundEffectsEnabled(false);
         initPaints();
@@ -667,38 +671,6 @@ public final class WisBubbleView extends View {
                 isHolding = false;
                 touchDownTime = SystemClock.uptimeMillis();
 
-                // If in REVIEW state, check if tapping Cut or Yes directly
-                if (st == WiskeyRamblerBridge.State.REVIEW) {
-                    if (cutButtonRect.contains(x, y)) {
-                        WiskeyHapticFeedback.rejection(getContext());
-                        bridge.discardReview(getContext());
-                        notifyShapeChanged();
-                        return true;
-                    }
-                    if (yesButtonRect.contains(x, y)) {
-                        WiskeyHapticFeedback.confirmation(getContext());
-                        bridge.confirmReview(getContext());
-                        notifyShapeChanged();
-                        return true;
-                    }
-                }
-
-                // If in RECORDING_TAP state, check tapping [ X ] or [ ✓ ]
-                if (st == WiskeyRamblerBridge.State.RECORDING_TAP) {
-                    if (cutButtonRect.contains(x, y)) {
-                        WiskeyHapticFeedback.rejection(getContext());
-                        bridge.cancelSession(getContext(), 0);
-                        notifyShapeChanged();
-                        return true;
-                    }
-                    if (yesButtonRect.contains(x, y)) {
-                        WiskeyHapticFeedback.confirmation(getContext());
-                        bridge.finalizeSession(getContext(), 0);
-                        notifyShapeChanged();
-                        return true;
-                    }
-                }
-
                 if (st == WiskeyRamblerBridge.State.IDLE) {
                     postDelayed(longPressRunnable, HOLD_THRESHOLD_MS);
                 }
@@ -734,7 +706,7 @@ public final class WisBubbleView extends View {
                     return true;
                 }
 
-                // Press-and-Hold release
+                // Press-and-Hold release (duration >= 250ms)
                 if (isHolding) {
                     isHolding = false;
                     bridge.finalizeSession(getContext(), 0);
@@ -742,7 +714,7 @@ public final class WisBubbleView extends View {
                     return true;
                 }
 
-                // Tap interactions during RECORDING_TAP
+                // Tap interactions during RECORDING_TAP: waits strictly for [ ✓ ] or [ X ]
                 if (st == WiskeyRamblerBridge.State.RECORDING_TAP) {
                     if (cutButtonRect.contains(x, y)) {
                         WiskeyHapticFeedback.rejection(getContext());
@@ -750,15 +722,17 @@ public final class WisBubbleView extends View {
                         notifyShapeChanged();
                         return true;
                     }
-                    if (yesButtonRect.contains(x, y) || tapPillBounds.contains(x, y) || bubbleBounds.contains(x, y)) {
+                    if (yesButtonRect.contains(x, y) || bubbleBounds.contains(x, y)) {
                         WiskeyHapticFeedback.confirmation(getContext());
                         bridge.finalizeSession(getContext(), 0);
                         notifyShapeChanged();
                         return true;
                     }
+                    // Tapping anywhere else on the listening waveform keeps recording
+                    return true;
                 }
 
-                // Review state clicks
+                // Review state clicks: Cut (discard) or Yes (confirm)
                 if (st == WiskeyRamblerBridge.State.REVIEW) {
                     if (cutButtonRect.contains(x, y)) {
                         WiskeyHapticFeedback.rejection(getContext());
@@ -772,11 +746,15 @@ public final class WisBubbleView extends View {
                         notifyShapeChanged();
                         return true;
                     }
+                    return true;
                 }
 
-                // Normal tap in IDLE
+                // Single Tap in IDLE (< 250ms without dragging)
                 if (st == WiskeyRamblerBridge.State.IDLE) {
-                    handleTap(x, y);
+                    long duration = SystemClock.uptimeMillis() - touchDownTime;
+                    if (duration < HOLD_THRESHOLD_MS) {
+                        handleTap(x, y);
+                    }
                     return true;
                 }
                 break;
@@ -823,15 +801,16 @@ public final class WisBubbleView extends View {
         } else {
             return true;
         }
-        WiskeyHapticFeedback.rejection(context);
-        Toast.makeText(context, "Microphone permission required for Whisper voice input", Toast.LENGTH_SHORT).show();
+
+        // Under NO circumstances redirect to Settings or App Info!
+        // Launch lightweight transparent activity to request the standard Android runtime dialog
+        WiskeyHapticFeedback.selectionTick(context);
         try {
-            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            intent.setData(Uri.parse("package:" + context.getPackageName()));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent intent = new Intent(context, com.akshaykadam.pixelboard.extension.wiskey.permission.WisPermissionActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             context.startActivity(intent);
         } catch (Throwable t) {
-            Log.e(TAG, "Failed to launch app details settings", t);
+            Log.e(TAG, "Failed to launch transparent permission request activity", t);
         }
         return false;
     }

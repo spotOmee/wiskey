@@ -408,6 +408,61 @@ class WisAcceptanceTest(unittest.TestCase):
         self.assertIn("foregroundServiceType=\"specialUse|microphone\"", b_content, "Builder must declare microphone service type")
         self.assertIn("FOREGROUND_SERVICE_TYPE_MICROPHONE", s_content, "WisBubbleService must pass microphone FGS type")
 
+    def test_22_bubble_touch_zero_app_info_redirect(self):
+        """Verify WisBubbleView NEVER redirects to ACTION_APPLICATION_DETAILS_SETTINGS on touch or hold."""
+        bubble_path = os.path.join(self.ext_src, "wiskey/bubble/WisBubbleView.java")
+        with open(bubble_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertNotIn("ACTION_APPLICATION_DETAILS_SETTINGS", content,
+                         "WisBubbleView must never redirect to ACTION_APPLICATION_DETAILS_SETTINGS / App Info")
+        self.assertIn("WisPermissionActivity", content,
+                      "WisBubbleView must use transparent WisPermissionActivity instead of launching settings")
+
+    def test_23_gesture_discrimination_drag_tap_hold(self):
+        """Verify touch discrimination: scaled touch slop for drag, 250ms hold, single tap pill, FLAG_NOT_FOCUSABLE."""
+        bubble_path = os.path.join(self.ext_src, "wiskey/bubble/WisBubbleView.java")
+        service_path = os.path.join(self.ext_src, "wiskey/bubble/WisBubbleService.java")
+
+        with open(bubble_path, "r", encoding="utf-8") as f:
+            b_content = f.read()
+        with open(service_path, "r", encoding="utf-8") as f:
+            s_content = f.read()
+
+        self.assertIn("ViewConfiguration.get(context).getScaledTouchSlop()", b_content,
+                      "Must use ViewConfiguration scaled touch slop for drag discrimination")
+        self.assertIn("HOLD_THRESHOLD_MS = 250", b_content, "Must define 250ms hold threshold")
+        self.assertIn("startHoldSession", b_content, "Must trigger startHoldSession on press-and-hold")
+        self.assertIn("startTapSession", b_content, "Must trigger startTapSession on single tap")
+        self.assertIn("FLAG_NOT_FOCUSABLE", s_content, "Overlay window parameters must enforce FLAG_NOT_FOCUSABLE")
+
+    def test_24_dashboard_microphone_permission_and_nonblocking_accessibility(self):
+        """Verify dashboard has Microphone permission row and Accessibility is non-blocking."""
+        dash_path = os.path.join(self.ext_src, "wiskey/ui/WiskeyDashboardView.java")
+        with open(dash_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertIn("requestMicrophonePermission", content, "WiskeyDashboardView must have requestMicrophonePermission()")
+        self.assertIn("Manifest.permission.RECORD_AUDIO", content, "Must verify RECORD_AUDIO permission")
+        self.assertIn("checkAudioPermission", content, "Must implement checkAudioPermission()")
+        # Accessibility must not block starting bubble service
+        self.assertNotIn("if (overlayGranted && accessEnabled)", content,
+                         "Accessibility must be non-blocking for WisBubbleService activation")
+
+    def test_25_transparent_permission_activity_registered(self):
+        """Verify WisPermissionActivity exists and is declared in the build manifest."""
+        perm_act_path = os.path.join(self.ext_src, "wiskey/permission/WisPermissionActivity.java")
+        builder_path = os.path.join(REPO_ROOT, "wiskey_patcher/builder.py")
+
+        self.assertTrue(os.path.exists(perm_act_path), "WisPermissionActivity.java must exist")
+        with open(builder_path, "r", encoding="utf-8") as f:
+            b_content = f.read()
+
+        self.assertIn("WisPermissionActivity", b_content,
+                      "builder.py must inject WisPermissionActivity into AndroidManifest.xml")
+        self.assertIn("Theme.Translucent.NoTitleBar", b_content,
+                      "WisPermissionActivity must use translucent theme")
+
 
 if __name__ == "__main__":
     unittest.main()

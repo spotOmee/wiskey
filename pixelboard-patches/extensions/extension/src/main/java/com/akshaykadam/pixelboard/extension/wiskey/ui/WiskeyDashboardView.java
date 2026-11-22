@@ -1,5 +1,6 @@
 package com.akshaykadam.pixelboard.extension.wiskey.ui;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -63,6 +64,7 @@ public final class WiskeyDashboardView extends FrameLayout {
 
     private Switch masterBubbleSwitch;
     private View permissionRowsContainer;
+    private TextView micStatusLabel;
     private TextView overlayStatusLabel;
     private TextView accessStatusLabel;
     private TextView batteryStatusLabel;
@@ -248,7 +250,7 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     // =========================================================================
-    // Control B: Permission rows (Display over other apps, Accessibility, Battery)
+    // Control B: Permission rows (Microphone, Display over other apps, Accessibility, Battery)
     // =========================================================================
 
     private View buildPermissionRows() {
@@ -260,7 +262,16 @@ public final class WiskeyDashboardView extends FrameLayout {
         bg.setColor(WiskeyThemeManager.COLOR_SURFACE_VARIANT);
         container.setBackground(bg);
 
-        // 1. Display over other apps
+        // 1. Microphone (RECORD_AUDIO)
+        View micRow = createPermissionRow(
+                "Microphone",
+                v -> requestMicrophonePermission(),
+                label -> micStatusLabel = label
+        );
+        container.addView(micRow);
+        container.addView(createDivider());
+
+        // 2. Display over other apps
         View overlayRow = createPermissionRow(
                 "Display over other apps",
                 v -> launchOverlaySettings(),
@@ -269,7 +280,7 @@ public final class WiskeyDashboardView extends FrameLayout {
         container.addView(overlayRow);
         container.addView(createDivider());
 
-        // 2. Accessibility
+        // 3. Accessibility (Tier 2 Fallback Text Injection)
         View accessRow = createPermissionRow(
                 "Accessibility",
                 v -> launchAccessibilitySettings(),
@@ -278,7 +289,7 @@ public final class WiskeyDashboardView extends FrameLayout {
         container.addView(accessRow);
         container.addView(createDivider());
 
-        // 3. Battery optimisation
+        // 4. Battery optimisation
         View batteryRow = createPermissionRow(
                 "Battery optimisation",
                 v -> launchBatterySettings(),
@@ -748,10 +759,12 @@ public final class WiskeyDashboardView extends FrameLayout {
 
     public void refreshWisStatus() {
         boolean overlayGranted = checkOverlayPermission();
+        boolean micGranted = checkAudioPermission();
         boolean accessEnabled = checkAccessibilityPermission();
         boolean batteryExempt = checkBatteryOptimisation();
 
         updateStatusLabel(overlayStatusLabel, overlayGranted, "Granted", "Set up");
+        updateStatusLabel(micStatusLabel, micGranted, "Granted", "Set up");
         updateStatusLabel(accessStatusLabel, accessEnabled, "Enabled", "Set up");
         updateStatusLabel(batteryStatusLabel, batteryExempt, "Unrestricted", "Optimised");
 
@@ -760,9 +773,9 @@ public final class WiskeyDashboardView extends FrameLayout {
             masterBubbleSwitch.setChecked(bubblePrefOn);
         }
 
-        // Arm or stop service based on live permissions and preference
+        // Arm or stop service based on live permissions and preference (Non-blocking accessibility)
         if (bubblePrefOn) {
-            if (overlayGranted && accessEnabled) {
+            if (overlayGranted) {
                 if (!WisBubbleService.isRunning()) {
                     startBubbleService();
                 }
@@ -795,6 +808,25 @@ public final class WiskeyDashboardView extends FrameLayout {
             label.setBackground(btnBg);
             label.setPadding(dp(14), dp(5), dp(14), dp(5));
         }
+    }
+
+    private boolean checkAudioPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    private void requestMicrophonePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (!checkAudioPermission()) {
+                activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2001);
+                return;
+            }
+        }
+        WiskeyHapticFeedback.confirmation(activity);
+        Toast.makeText(activity, "Microphone permission is already granted", Toast.LENGTH_SHORT).show();
     }
 
     private boolean checkOverlayPermission() {
@@ -832,7 +864,7 @@ public final class WiskeyDashboardView extends FrameLayout {
     }
 
     private boolean hasRequiredPermissions() {
-        return checkOverlayPermission() && checkAccessibilityPermission();
+        return checkOverlayPermission() && checkAudioPermission();
     }
 
     private void launchOverlaySettings() {
